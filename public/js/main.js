@@ -20,6 +20,7 @@ const Main = (function () {
 
     const onSignedIn = function (user) {
         $("#me-name").text(user.username);
+        Character.refresh();
         $("#auth").hide();
         $("#lobby").show();
         Lobby.clearRoomView && Lobby.clearRoomView();
@@ -39,6 +40,7 @@ const Main = (function () {
         Lobby.init(socket);
         Game.init(socket);
         GameOver.init(socket);
+        Character.init(socket);
         Auth.initUI(onSignedIn);
 
         $("#signout-btn").on("click", () => {

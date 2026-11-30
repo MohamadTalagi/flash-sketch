@@ -13,7 +13,8 @@ const Game = (function () {
 
     let socket = null;
     let G = null;            // state of the current game
-    const tool = { color: PALETTE[0], size: 10, eraser: false };
+    // mode: "brush", or a shape tool ("rect", "tri", "ellipse") that you drag out like in Paint
+    const tool = { color: PALETTE[0], size: 10, eraser: false, mode: "brush" };
 
     // ---------- card models ----------
     const makeModel = function () {
@@ -56,17 +57,28 @@ const Game = (function () {
     const cardEl = function (side, card, num, res) {
         const $c = $(`<div class="card" data-side="${side}" data-card="${card}">
             <div class="card-inner"><canvas class="front" width="${res[0]}" height="${res[1]}"></canvas><div class="back"></div></div>
-            <div class="num">${num}</div><div class="xray"></div><div class="lock"></div></div>`);
+            <div class="num">${num}</div><div class="xray"></div><div class="lock"></div>
+            <div class="hint-tag"></div><div class="note-tag"></div></div>`);
         const canvas = $c.find("canvas")[0];
         (G.displays[side][card] = G.displays[side][card] || []).push(canvas);
         canvas.getContext("2d").drawImage(model(side, card), 0, 0, res[0], res[1]);
         const word = G.xray[side][card];
         if (word) $c.find(".xray").text(word).addClass("has");
+        if (side === "opp" && G.hints[card]) $c.find(".hint-tag").text(spaced(G.hints[card])).addClass("has");
+        if (side === "me" ? G.notes[card] : G.oppNotes[card]) $c.find(".note-tag").addClass("has");
         const guessed = side === "me" ? G.guessedMine[card] : G.guessedOpp[card];
         if (guessed) $c.addClass("flipped").find(".back").text(guessed);
         return $c;
     };
     const cardsOf = (side, card) => $(`.card[data-side=${side}][data-card=${card}]`);
+    // The copy of a card that is on screen right now
+    const visibleCard = function (side, card) {
+        const guessing = $("#guess-view").is(":visible");
+        const list = side === "opp" ? (guessing ? "#opp-guess-grid" : "#opp-live") : (guessing ? "#mine-guessed" : "#deck");
+        return $(`${list} .card[data-card=${card}]`)[0];
+    };
+    // A Red Bird clue such as "e_ep_an_" shown as "e _ e p _ a n _"
+    const spaced = p => p.split("").map(ch => (ch === " " ? "  " : ch)).join(" ");
     const batchCards = () => { const a = []; for (let i = 0; i < G.h; i++) a.push(G.firstCard + i); return a; };
 
     const buildBatch = function () {
@@ -129,6 +141,7 @@ const Game = (function () {
         $("#big-num").text(`Card ${card - G.firstCard + 1} / ${G.h}`);
         const xw = G.xray.me[card];
         $("#big-xray").text(xw || "").toggleClass("has", !!xw);
+        $("#big-note").text(G.notes[card] || "").toggleClass("has", !!G.notes[card]).removeClass("slap");
         G.bigDirty = true;
         if (!silent) {
             const $b = $("#big-canvas").removeClass("slide-l slide-r");
@@ -174,9 +187,69 @@ const Game = (function () {
         s.pending = [];
     };
     const endStroke = function () {
-        if (!G || !G.stroke) return;
+        if (!G) return;
+        if (G.shape) finishShape();
+        if (!G.stroke) return;
         flushStroke();
         G.stroke = null;
+    };
+
+    // ---------- shape tools (square, triangle, circle) ----------
+    // Press where the shape starts and drag: the shape fills the box between the two points, with a live
+    // preview, and is drawn when you let go. Shift makes a perfect square / circle. A finished shape is
+    // turned into points and sent like any other stroke, so the opponent, the guess phase and the
+    // card reveal all show it.
+    const shapePoints = function (s) {
+        let x0 = s.from[0] * W, y0 = s.from[1] * H, x1 = s.to[0] * W, y1 = s.to[1] * H;
+        if (s.even) {
+            const d = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0));
+            x1 = x0 + (x1 < x0 ? -d : d);
+            y1 = y0 + (y1 < y0 ? -d : d);
+        }
+        if (Math.abs(x1 - x0) < 4 && Math.abs(y1 - y0) < 4) return null;     // just a click
+        const left = Math.min(x0, x1), right = Math.max(x0, x1), top = Math.min(y0, y1), bottom = Math.max(y0, y1);
+        let px;
+        if (s.mode === "rect") {
+            px = [[left, top], [right, top], [right, bottom], [left, bottom], [left, top]];
+        } else if (s.mode === "tri") {
+            // the tip is on the side you started from: drag down for ▲, drag up for ▼
+            const mid = (left + right) / 2;
+            px = [[mid, y0], [right, y1], [left, y1], [mid, y0]];
+        } else {
+            const cx = (left + right) / 2, cy = (top + bottom) / 2, rx = (right - left) / 2, ry = (bottom - top) / 2;
+            px = [];
+            for (let i = 0; i <= 72; i++) {
+                const a = (i / 72) * Math.PI * 2;
+                px.push([cx + rx * Math.cos(a), cy + ry * Math.sin(a)]);
+            }
+        }
+        return px.map(([x, y]) => [Math.round((x / W) * 10000) / 10000, Math.round((y / H) * 10000) / 10000]);
+    };
+    const startShape = function (p, even) {
+        G.shape = { card: G.active, mode: tool.mode, from: p, to: p, even, c: tool.color, w: tool.size };
+        G.lastDrawAt = performance.now();
+    };
+    const finishShape = function () {
+        const s = G.shape;
+        G.shape = null;
+        G.bigDirty = true;
+        const pts = drawingAllowed() ? shapePoints(s) : null;   // time ran out mid-drag: drop it
+        if (!pts) return;
+        drawPts(model("me", s.card).getContext("2d"), s.c, s.w, pts);
+        markDirty("me", s.card);
+        socket.emit("stroke", { card: s.card, c: s.c, w: s.w, pts });
+        Sound.play("flip");
+    };
+    const setMode = function (mode) {
+        tool.mode = mode;
+        if (mode !== "brush") tool.eraser = false;            // shapes are always drawn in the colour
+        $(".tool.mode").removeClass("sel").filter(`[data-mode=${mode}]`).addClass("sel");
+        $(".tool.eraser").toggleClass("sel", tool.eraser);
+    };
+    const toggleEraser = function () {
+        tool.eraser = !tool.eraser;
+        if (tool.eraser) setMode("brush");
+        $(".tool.eraser").toggleClass("sel", tool.eraser);
     };
 
     const clearCard = function () {
@@ -188,12 +261,26 @@ const Game = (function () {
         socket.emit("clear", { card: G.active });
     };
 
+    // ---------- items ----------
+    // Each item helps the player who uses it (see server.js):
+    //   Sticky Note / Red Bird while drawing, Ink Bottle while guessing
+    const ITEMS = {
+        note: { name: "Sticky Note", a: "a", plural: "Sticky Notes", key: "S", when: "draw" },
+        bird: { name: "Red Bird", a: "a", plural: "Red Birds", key: "↓", when: "draw" },
+        ink: { name: "Ink Bottle", a: "an", plural: "Ink Bottles", key: "↑", when: "guess" }
+    };
+    const itemButton = type => document.getElementById(type === "ink" && G.phase === "guess" ? "ik-ink-guess" : "ik-" + type);
     const useItem = function (type) {
-        if (!drawingAllowed()) return;
-        if (G.items[G.you][type] <= 0) {
-            const c = FX.centerOf(document.getElementById(type === "ink" ? "ik-ink" : "ik-bird"));
-            FX.floatText(c.x, c.y - 20, type === "ink" ? "No Ink Bottles" : "No Red Birds", "#b6a7d6", 18);
-            return;
+        if (!G || G.over) return;
+        const it = ITEMS[type];
+        const c = FX.centerOf(itemButton(type));
+        const say = text => FX.floatText(c.x, c.y - 24, text, "#d9ccf5", 18);
+        if (it.when === "draw" ? !drawingAllowed() : G.phase !== "guess") return say(it.when === "draw" ? "Use it while drawing" : "Throw it while guessing!");
+        if (G.items[G.you][type] <= 0) return say(`No ${it.plural} left`);
+        if (type === "note") {
+            const card = G.phase === "flash" ? G.flashCard : G.active;
+            if (G.notes[card]) return say("That card already has a note");
+            return socket.emit("useItem", { type, card: G.active });
         }
         socket.emit("useItem", { type });
     };
@@ -208,11 +295,18 @@ const Game = (function () {
         const xw = G.xray.opp[card];
         $("#preview-xray").text(xw || "").toggleClass("has", !!xw);
         G.previewDirty = true;
+        updatePreviewHint();
         const guessed = G.guessedOpp[card];
-        $("#guess-input").prop("disabled", !!guessed).val(G.cheat && xw && !guessed ? xw : "");
+        $("#guess-input").prop("disabled", !!guessed || G.guessDone).val(G.cheat && xw && !guessed ? xw : "");
         if (guessed) $("#guess-msg").removeClass("bad").addClass("ok").text(`Already guessed: ${guessed}`);
         else $("#guess-msg").removeClass("ok bad").text("");
-        if (!guessed) $("#guess-input").trigger("focus");
+        if (!guessed && !G.guessDone) $("#guess-input").trigger("focus");
+    };
+    // Red Bird clue for the card being guessed: on the preview and in the guess box
+    const updatePreviewHint = function () {
+        const h = G.hints[G.selected];
+        $("#preview-hint").text(h ? spaced(h) : "").toggleClass("has", !!h);
+        $("#guess-input").attr("placeholder", h ? `Clue: ${spaced(h)}` : "Type your guess and press Enter");
     };
     const nextUnguessed = function (from) {
         const list = batchCards();
@@ -253,6 +347,10 @@ const Game = (function () {
         G.phase = d.phase;
         G.phaseStart = performance.now();
         G.phaseDur = d.duration;
+        G.lastChanceEnd = null;
+        G.guessDone = false;
+        $("#phase-time").removeClass("urgent");
+        $("#done-guess-btn").prop("disabled", false).text("I'm done guessing");
         endStroke();
         $("#deck .card").removeClass("flash-target");
         const labels = { flash: "Flash!", draw: "Draw", guess: "Guess", interlude: "Next batch" };
@@ -270,7 +368,7 @@ const Game = (function () {
             showGuessView();
             setWordHint(`Guess <b style="color:${HEX[G.opp.color]}">${Lobby.esc(G.opp.name)}</b>'s cards!`);
         } else if (d.phase === "interlude") {
-            showOverlay("BATCH 2", "Got items? Throw them with ↑ and ↓ while drawing!");
+            showOverlay("BATCH 2", "Sticky Note (S) and Red Bird (↓) while drawing · Ink Bottle (↑) while guessing");
             setWordHint("Get ready for batch 2...");
         }
         updateDoneBtn();
@@ -292,8 +390,11 @@ const Game = (function () {
 
     const onFlash = function (d) {
         G.myWords[d.card] = d.word;
+        G.flashCard = d.card;
         G.word = { start: performance.now(), dur: d.duration };
-        $("#word-text").removeClass("hint-text pop").text(d.word);
+        // one span per letter, so a Red Bird can pluck single letters off the word
+        $("#word-text").removeClass("hint-text pop")
+            .html(d.word.split("").map(ch => `<span class="ch">${ch === " " ? "&nbsp;" : Lobby.esc(ch)}</span>`).join(""));
         void document.getElementById("word-text").offsetWidth;
         $("#word-text").addClass("pop");
         $("#word-counter").text(`WORD ${d.index + 1} / ${d.total}`);
@@ -312,14 +413,11 @@ const Game = (function () {
                 $s.text(d.scores[i]).addClass("bump");
                 setTimeout(() => $s.removeClass("bump"), 200);
             }
-            $box.find(".it.ink b").text(d.items[i].ink);
-            $box.find(".it.bird b").text(d.items[i].bird);
+            Object.keys(ITEMS).forEach(t => $box.find(`.it.${t} b`).text(d.items[i][t]));
         });
         const mine = d.items[G.you];
-        $("#ik-ink b").text(mine.ink);
-        $("#ik-bird b").text(mine.bird);
-        $("#ik-ink").toggleClass("has", mine.ink > 0);
-        $("#ik-bird").toggleClass("has", mine.bird > 0);
+        Object.keys(ITEMS).forEach(t => $(`#ik-${t}`).toggleClass("has", mine[t] > 0).find(".cnt").text(mine[t]));
+        $("#ik-ink-guess").toggleClass("has", mine.ink > 0).find(".cnt").text(mine.ink);
     };
 
     const onGuessResult = function (d) {
@@ -341,8 +439,12 @@ const Game = (function () {
             if (d.item) {
                 setTimeout(() => {
                     Sound.play("item");
-                    FX.floatText(c.x, c.y - 30, d.item === "ink" ? "Got an Ink Bottle!" : "Got a Red Bird!", "#ffc93c", 22);
-                    toast(d.item === "ink" ? "You got an Ink Bottle! Throw it with ↑ in batch 2." : "You got a Red Bird! Send it with ↓ in batch 2.");
+                    const it = ITEMS[d.item], name = `${it.a} ${it.name}`;
+                    FX.floatText(c.x, c.y - 30, `Got ${name}!`, "#ffc93c", 22);
+                    // Ink is thrown while guessing (now); the others while drawing (batch 2, if there is one left)
+                    toast(d.item === "ink" ? `You got ${name}! Throw it now with ↑ to slow down their guessing.`
+                        : G.batch === 0 ? `You got ${name}! Use it with ${it.key} while drawing in batch 2.`
+                            : `You got ${name}! Keep it for bonus points at the end.`);
                 }, 350);
             }
             const next = nextUnguessed(d.card);
@@ -375,47 +477,168 @@ const Game = (function () {
         }
     };
 
-    // You threw an item: your painter winds up and throws it at the opponent
+    // Item animations. The server tells both players at the same moment and every animation has a
+    // fixed length, so the thrower's screen and the target's screen play the same moments together.
     const WINDUP = 260;
+    const noteSpot = function (card) {          // where a Sticky Note lands on one of your own cards
+        const big = card === G.active && $("#draw-view").is(":visible");
+        const r = FX.rectOf(big ? document.querySelector(".big-wrap") : visibleCard("me", card));
+        if (!r) return G.painters.me.hand();
+        return big ? { x: r.x + r.w - 70, y: r.y + 62 } : { x: r.x + r.w - 12, y: r.y + 12 };
+    };
+    const slap = $el => { $el.removeClass("slap"); if ($el[0]) void $el[0].offsetWidth; $el.addClass("slap has"); };
+
+    // You used an item
     const onItemThrown = function (d) {
         const me = G.painters.me, opp = G.painters.opp;
         me.trigger("throw", 700);
+        if (d.type === "note") {
+            // Sticky Note: slapped onto your own card, with the word written on it
+            Sound.play("whoosh");
+            const to = noteSpot(d.card);
+            FX.sticky(me.hand(), to, d.word, () => {
+                if (!G) return;
+                G.notes[d.card] = d.word;
+                slap(cardsOf("me", d.card).find(".note-tag"));
+                if (d.card === G.active) slap($("#big-note").text(d.word));
+                Sound.play("flip");
+                FX.floatText(to.x, to.y - 34, "Noted!", "#ffe45c", 22);
+            });
+            return;
+        }
         const hand = me.hand();
-        FX.floatText(hand.x, hand.y - 40, d.type === "ink" ? "Ink away!" : "Go, bird!", HEX[G.me.color], 22);
+        FX.floatText(hand.x, hand.y - 40, d.type === "ink" ? "Ink away!" : "Go get 'em, bird!", HEX[G.me.color], 22);
         setTimeout(() => {
             if (!G) return;
-            Sound.play(d.type === "ink" ? "whoosh" : "bird");
-            const to = d.type === "ink" ? FX.centerOf(document.getElementById("opp-live")) : opp.hand();
-            FX.projectile(d.type, me.hand(), to, 650, () => {
-                FX.ring(to.x, to.y, HEX[G.opp.color]);
-                if (d.type === "ink") { Sound.play("splat"); opp.trigger("splat", 2500); }
-                else opp.trigger("duck", 2000);
-            });
+            if (d.type === "bird") {
+                // Red Bird: flies to the opponent, pulls the letters out of their side, then drops them on their card
+                Sound.play("bird");
+                const box = FX.rectOf(document.getElementById("pbox-opp")) || { x: 960, y: 10, w: 300, h: 100 };
+                const grab = { x: box.x + box.w * 0.42, y: box.y + box.h * 0.35 };
+                const n = d.steal.length;
+                const letters = d.steal.map((s, i) => ({ ch: s.ch, x: grab.x + (i - (n - 1) / 2) * 34, y: box.y + box.h - 14 }));
+                const cardCenter = () => { const r = FX.rectOf(visibleCard("opp", d.card)); return r ? { x: r.x + r.w / 2, y: r.y + r.h / 2 } : null; };
+                FX.birdSteal({
+                    from: me.hand(), grab, letters,
+                    dest: () => { const c = cardCenter(); return c ? { x: c.x, y: c.y - 48 } : null; },
+                    onGrab: () => { if (G) opp.trigger("duck", 900); },
+                    onArrive: () => {
+                        if (!G) return;
+                        G.hints[d.card] = d.pattern;
+                        slap(cardsOf("opp", d.card).find(".hint-tag").text(spaced(d.pattern)));
+                        if (G.selected === d.card) updatePreviewHint();
+                        const c = cardCenter() || grab;
+                        Sound.play("item");
+                        FX.ring(c.x, c.y, "#ff5f7a");
+                        FX.floatText(c.x, c.y - 30, `+${n} letter${n === 1 ? "" : "s"}!`, "#ffe45c", 22);
+                    }
+                });
+            } else {
+                // Ink Bottle: lands on the opponent while they are guessing
+                Sound.play("whoosh");
+                FX.projectile("ink", me.hand(), opp.hand(), 650, () => {
+                    if (!G) return;
+                    const h = opp.hand();
+                    FX.ring(h.x, h.y, HEX[G.opp.color]);
+                    Sound.play("splat");
+                    opp.trigger("splat", 2500);
+                    FX.floatText(h.x - 40, h.y + 40, "Splat!", "#d9ccf5", 24);
+                });
+            }
         }, WINDUP);
     };
 
-    // The opponent threw an item at you: their painter throws, yours gets hit
+    // The opponent used an item
     const onItemHit = function (d) {
         const me = G.painters.me, opp = G.painters.opp;
         opp.trigger("throw", 700);
+        if (d.type === "note") {
+            // you only see that they stuck a note on their card, not the word
+            const r = FX.rectOf(visibleCard("opp", d.card));
+            const to = r ? { x: r.x + r.w - 14, y: r.y + 14 } : opp.hand();
+            FX.sticky(opp.hand(), to, "", () => {
+                if (!G) return;
+                G.oppNotes[d.card] = true;
+                slap(cardsOf("opp", d.card).find(".note-tag"));
+                Sound.play("flip");
+                FX.floatText(to.x - 30, to.y - 20, "Sticky Note!", "#ffe45c", 18);
+            });
+            return;
+        }
         setTimeout(() => {
             if (!G) return;
-            if (d.type === "ink") {
-                Sound.play("whoosh");
-                const wrap = document.querySelector("#draw-view").offsetParent ? document.querySelector(".big-wrap") : document.querySelector(".preview-wrap");
-                const rect = FX.rectOf(wrap);
-                if (!rect) return;
-                FX.projectile("ink", opp.hand(), { x: rect.x + rect.w / 2, y: rect.y + rect.h / 2 }, 600, () => {
-                    Sound.play("splat");
-                    FX.splat(rect, 3000);
-                    me.trigger("splat", 3000);
+            if (d.type === "bird") {
+                // the bird swoops in and plucks letters off your word (or out of the card you are drawing)
+                Sound.play("bird");
+                me.trigger("duck", FX.BIRD_TIME);
+                const spans = $("#word-text .ch");
+                let letters;
+                if (G.phase === "flash" && G.flashCard === d.card && spans.length) {
+                    letters = d.steal.map(s => { const c = FX.centerOf(spans[s.i]); return { ch: s.ch, x: c.x, y: c.y }; });
+                } else {
+                    const big = d.card === G.active && $("#draw-view").is(":visible");
+                    const r = FX.rectOf(big ? document.querySelector(".big-wrap") : visibleCard("me", d.card)) || { x: 300, y: 300, w: 200, h: 150 };
+                    letters = d.steal.map((s, i) => ({ ch: s.ch, x: r.x + r.w / 2 + (i - (d.steal.length - 1) / 2) * 34, y: r.y + Math.min(r.h * 0.4, 120) }));
+                }
+                const cx = letters.reduce((a, l) => a + l.x, 0) / letters.length;
+                const grab = { x: cx, y: Math.min(...letters.map(l => l.y)) - 52 };
+                FX.birdSteal({
+                    from: opp.hand(), grab, letters, dest: () => opp.hand(),
+                    onGrab: () => {
+                        if (!G) return;
+                        if (G.flashCard === d.card) d.steal.forEach(s => $("#word-text .ch").eq(s.i).addClass("stolen"));
+                        FX.floatText(grab.x, grab.y - 36, "Letters stolen!", "#ff5f7a", 22);
+                    },
+                    onArrive: () => { if (G) { const h = opp.hand(); FX.ring(h.x, h.y, "#ff5f7a"); } }
                 });
             } else {
-                Sound.play("bird");
-                me.trigger("duck", 2600);
-                FX.birdCover(() => FX.rectOf(document.getElementById("word-box")), 2000, opp.hand());
+                // ink over your guessing screen: scrub it off with the mouse
+                Sound.play("whoosh");
+                const guessing = $("#guess-view").is(":visible");
+                const rect = FX.rectOf(document.querySelector(guessing ? ".preview-wrap" : ".big-wrap"));
+                if (!rect) return;
+                FX.projectile("ink", opp.hand(), { x: rect.x + rect.w / 2, y: rect.y + rect.h / 2 }, 600, () => {
+                    if (!G) return;
+                    Sound.play("splat");
+                    FX.splat(rect, 4500, 0.55);
+                    const grid = FX.rectOf(document.getElementById("opp-guess-grid"));
+                    if (guessing && grid) FX.splat(grid, 4500, 0.16);
+                    me.trigger("splat", 3000);
+                    FX.floatText(rect.x + rect.w / 2, rect.y - 8, "Scrub it off with your mouse!", "#ffe45c", 20);
+                });
             }
         }, WINDUP);
+    };
+
+    // ---------- the guess stage ends because of what players do ----------
+    // One player pressed "Done Guessing": the other gets a last chance (lastChance ms), or it ends now
+    const onGuessDone = function (d) {
+        const mine = d.player === G.you, secs = Math.round(d.lastChance / 1000);
+        if (d.lastChance > 0) {
+            G.lastChanceEnd = performance.now() + d.lastChance;
+            G.lastChanceDur = d.lastChance;
+            $("#phase-time").addClass("urgent");
+        }
+        if (mine) {
+            G.guessDone = true;
+            $("#guess-input").prop("disabled", true);
+            $("#done-guess-btn").prop("disabled", true).text("Done ✔");
+            setWordHint(d.lastChance > 0 ? `You're done! <b style="color:${HEX[G.opp.color]}">${Lobby.esc(G.opp.name)}</b> has ${secs} seconds left...` : "Both players are done!");
+        } else {
+            Sound.play("beep");
+            G.painters.opp.trigger("cheer", 900);
+            setWordHint(d.lastChance > 0 ? `<b style="color:${HEX[G.opp.color]}">${Lobby.esc(G.opp.name)}</b> is done &ndash; last chance, ${secs} seconds!` : "Both players are done!");
+            toast(d.lastChance > 0 ? `${G.opp.name} is done guessing. You have ${secs} seconds left!` : `${G.opp.name} is done too.`);
+        }
+    };
+    // Somebody guessed every card: the stage ends for both
+    const onSweep = function (d) {
+        const mine = d.player === G.you;
+        (mine ? G.painters.me : G.painters.opp).trigger("cheer", 1600);
+        setWordHint(mine ? "Clean sweep! You guessed every card!" : `<b style="color:${HEX[G.opp.color]}">${Lobby.esc(G.opp.name)}</b> guessed all your cards!`);
+        $("#guess-input").prop("disabled", true);
+        $("#done-guess-btn").prop("disabled", true);
+        Sound.play("fanfare");
     };
 
     const onCheatState = function (d) {
@@ -447,6 +670,27 @@ const Game = (function () {
         if (G.phase === "guess") select(G.selected);
     };
 
+    // ---------- quitting ----------
+    const quitOpen = () => $("#quit-confirm").is(":visible");
+    const showQuit = function () {
+        if (!G || G.over) return;
+        endStroke();
+        if (document.activeElement) document.activeElement.blur();   // so Enter can't submit a guess
+        $("#quit-confirm").css("display", "flex");
+        $("#quit-no").trigger("focus");                               // the safe choice is the default
+    };
+    const hideQuit = () => $("#quit-confirm").hide();
+    const quitGame = function () {
+        hideQuit();
+        if (!G || G.over) return;
+        G = null;               // ignore anything still on its way from this game
+        FX.clear();
+        socket.emit("quitGame", () => Lobby.refreshTop());   // the quit is on the leaderboard by now
+        Lobby.clearRoom();
+        Main.showPage("home");
+        Main.toast("You quit the game. It counts as a loss on the leaderboard.");
+    };
+
     // ---------- render loop ----------
     const render = function () {
         if (G && $("#game-page").is(":visible")) {
@@ -455,6 +699,9 @@ const Game = (function () {
             if (G.bigDirty && G.active !== undefined) {
                 const ctx = document.getElementById("big-canvas").getContext("2d");
                 ctx.drawImage(model("me", G.active), 0, 0);
+                // the shape being dragged out (not part of the card until you let go)
+                const pts = G.shape && G.shape.card === G.active ? shapePoints(G.shape) : null;
+                if (pts) drawPts(ctx, G.shape.c, G.shape.w, pts);
                 G.bigDirty = false;
             }
             // thumbnails
@@ -469,10 +716,13 @@ const Game = (function () {
                 G.previewDirty = false;
             }
             // timers
-            const left = G.phaseDur - (now - G.phaseStart);
+            let left = G.phaseDur - (now - G.phaseStart);
+            const lastChance = G.lastChanceEnd && G.lastChanceEnd - now < left;
+            if (lastChance) left = G.lastChanceEnd - now;
             $("#phase-time").text(G.phase === "countdown" ? "" : fmtTime(left));
             let frac = 0;
             if (G.phase === "flash" && G.word) frac = 1 - (now - G.word.start) / G.word.dur;
+            else if (lastChance) frac = left / G.lastChanceDur;
             else if (G.phaseDur) frac = left / G.phaseDur;
             $("#word-bar-fill").css("width", Math.max(0, Math.min(1, frac)) * 100 + "%");
             // lock countdowns
@@ -514,9 +764,13 @@ const Game = (function () {
             const r = FX.rectOf(document.getElementById("big-canvas"));
             if (r) {
                 const x = r.x + G.myCursor.x * r.w, y = r.y + G.myCursor.y * r.h;
-                const bob = G.stroke ? 0 : Math.sin(time / 180) * 3;
-                FX.drawBrush(ctx, G.me.color, x, y, bob, 1);
-                if (G.stroke && Math.random() < 0.25) FX.drop(x, y, HEX[G.me.color]);
+                if (tool.mode === "brush") {
+                    const bob = G.stroke ? 0 : Math.sin(time / 180) * 3;
+                    FX.drawBrush(ctx, G.me.color, x, y, bob, 1);
+                    if (G.stroke && Math.random() < 0.25) FX.drop(x, y, HEX[G.me.color]);
+                } else {
+                    drawShapeCursor(ctx, x, y);
+                }
             }
         }
         // opponent's brush on their live thumbnail
@@ -536,6 +790,28 @@ const Game = (function () {
         }
     };
 
+    // Crosshair with a little picture of the shape tool
+    const drawShapeCursor = function (ctx, x, y) {
+        ctx.save();
+        ctx.lineCap = "round";
+        [["#1b1030", 5], ["#ffffff", 2]].forEach(([c, w]) => {
+            ctx.strokeStyle = c; ctx.lineWidth = w;
+            ctx.beginPath();
+            ctx.moveTo(x - 11, y); ctx.lineTo(x - 4, y); ctx.moveTo(x + 4, y); ctx.lineTo(x + 11, y);
+            ctx.moveTo(x, y - 11); ctx.lineTo(x, y - 4); ctx.moveTo(x, y + 4); ctx.lineTo(x, y + 11);
+            ctx.stroke();
+        });
+        const ix = x + 14, iy = y + 14, s = 14;
+        ctx.strokeStyle = tool.color === "#ffffff" ? "#1b1030" : tool.color;
+        ctx.lineWidth = 2.5; ctx.lineJoin = "round";
+        ctx.beginPath();
+        if (tool.mode === "rect") ctx.rect(ix, iy, s, s);
+        else if (tool.mode === "tri") { ctx.moveTo(ix + s / 2, iy); ctx.lineTo(ix + s, iy + s); ctx.lineTo(ix, iy + s); ctx.closePath(); }
+        else ctx.arc(ix + s / 2, iy + s / 2, s / 2, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+    };
+
     // ---------- init / socket ----------
     const buildTools = function () {
         const $colors = $(".tools .colors").empty();
@@ -550,10 +826,8 @@ const Game = (function () {
             tool.size = +$(this).data("size");
             $(".size-btn").removeClass("sel"); $(this).addClass("sel");
         });
-        $(".tool.eraser").on("click", function () {
-            tool.eraser = !tool.eraser;
-            $(this).toggleClass("sel", tool.eraser);
-        });
+        $(".tools").on("click", ".tool.mode", function () { setMode($(this).data("mode")); this.blur(); });
+        $(".tool.eraser").on("click", function () { toggleEraser(); this.blur(); });
         $(".tool.clear").on("click", clearCard);
     };
 
@@ -571,18 +845,29 @@ const Game = (function () {
         big.addEventListener("pointerdown", e => {
             if (!drawingAllowed() || e.button !== 0) return;
             big.setPointerCapture(e.pointerId);
-            startStroke(pointerPos(e));
+            if (tool.mode === "brush") startStroke(pointerPos(e));
+            else startShape(pointerPos(e), e.shiftKey);
         });
         big.addEventListener("pointermove", e => {
             if (!G) return;
             const p = pointerPos(e);
             G.myCursor = { x: p[0], y: p[1], inside: true };
             if (G.stroke && drawingAllowed()) addPoint(p);
+            if (G.shape && drawingAllowed()) {
+                G.shape.to = p;
+                G.shape.even = e.shiftKey;
+                G.lastDrawAt = performance.now();
+                G.bigDirty = true;
+            }
             const now = performance.now();
             if (now - lastCursor > 50 && drawingAllowed()) {
                 lastCursor = now;
-                socket.emit("cursor", { card: G.active, x: p[0], y: p[1], down: !!G.stroke });
+                socket.emit("cursor", { card: G.active, x: p[0], y: p[1], down: !!(G.stroke || G.shape) });
             }
+        });
+        // Shift switches between box-shaped and perfectly even shapes while you drag
+        $(document).on("keydown keyup", e => {
+            if (e.key === "Shift" && G && G.shape) { G.shape.even = e.type === "keydown"; G.bigDirty = true; }
         });
         const up = () => endStroke();
         big.addEventListener("pointerup", up);
@@ -607,7 +892,7 @@ const Game = (function () {
         $("#opp-guess-grid").on("click", ".card", function () { select(+$(this).data("card")); });
         $("#guess-form").on("submit", function (e) {
             e.preventDefault();
-            if (!G || G.phase !== "guess") return;
+            if (!G || G.phase !== "guess" || G.guessDone) return;
             const text = $("#guess-input").val().trim();
             if (!text || G.selected === null || G.selected === undefined) return;
             if (G.guessedOpp[G.selected]) return;
@@ -619,9 +904,35 @@ const Game = (function () {
             $("#guess-input").val("");
         });
 
+        // items: buttons as well as keys
+        $("#ik-note, #ik-bird, #ik-ink").on("click", function () { this.blur(); useItem(this.id.slice(3)); });
+        $("#ik-ink-guess").on("click", () => { useItem("ink"); $("#guess-input").trigger("focus"); });
+        $("#done-guess-btn").on("click", function () {
+            if (!G || G.phase !== "guess" || G.guessDone) return;
+            $(this).prop("disabled", true);
+            socket.emit("doneGuessing");
+        });
+        // scrub ink off your guessing screen
+        $("#stage").on("pointermove", function (e) {
+            if (!G || G.phase !== "guess") return;
+            const p = FX.toStage(e.clientX, e.clientY);
+            FX.wipe(p.x, p.y);
+        });
+
+        // quitting
+        $("#quit-btn").on("click", function () { this.blur(); showQuit(); });
+        $("#quit-no").on("click", hideQuit);
+        $("#quit-yes").on("click", quitGame);
+
         // keyboard
         $(document).on("keydown", function (e) {
             if (!G || G.over || !$("#game-page").is(":visible")) return;
+            if (e.key === "Escape") {
+                e.preventDefault();
+                if (quitOpen()) hideQuit(); else showQuit();
+                return;
+            }
+            if (quitOpen()) return;   // the quit dialog is in front of the game
             if (e.key === "F2") {
                 e.preventDefault();
                 socket.emit("cheat");
@@ -630,12 +941,25 @@ const Game = (function () {
             if (drawingAllowed()) {
                 if (e.key === "ArrowLeft") { e.preventDefault(); setActive(G.active - 1); }
                 else if (e.key === "ArrowRight") { e.preventDefault(); setActive(G.active + 1); }
-                else if (e.key === "ArrowUp") { e.preventDefault(); useItem("ink"); }
                 else if (e.key === "ArrowDown") { e.preventDefault(); useItem("bird"); }
-            } else if (G.phase === "guess" && e.key === "Tab") {
-                e.preventDefault();
-                const n = nextUnguessed(G.selected);
-                if (n !== null) select(n);
+                else if (e.key === "s" || e.key === "S") { e.preventDefault(); useItem("note"); }
+                else if (!e.ctrlKey && !e.metaKey && !e.altKey && "brtce".includes(e.key.toLowerCase()) && e.key.length === 1) {
+                    // drawing tools: B brush, R square, T triangle, C circle, E eraser
+                    e.preventDefault();
+                    const k = e.key.toLowerCase();
+                    if (k === "e") toggleEraser();
+                    else setMode({ b: "brush", r: "rect", t: "tri", c: "ellipse" }[k]);
+                }
+                else if (e.key === "ArrowUp") { e.preventDefault(); useItem("ink"); }   // says "throw it while guessing"
+            } else if (G.phase === "guess") {
+                if (e.key === "Tab") {
+                    e.preventDefault();
+                    const n = nextUnguessed(G.selected);
+                    if (n !== null) select(n);
+                } else if (e.key === "ArrowUp") {
+                    e.preventDefault();
+                    useItem("ink");
+                }
             }
         });
 
@@ -674,9 +998,12 @@ const Game = (function () {
         socket.on("itemThrown", d => G && onItemThrown(d));
         socket.on("itemHit", d => G && onItemHit(d));
         socket.on("cheatState", d => G && onCheatState(d));
+        socket.on("guessDone", d => G && onGuessDone(d));
+        socket.on("sweep", d => G && onSweep(d));
         socket.on("cheatData", d => G && onCheatData(d));
         socket.on("gameOver", result => {
             if (!G) return;
+            hideQuit();
             G.over = true;
             endStroke();
             Sound.stopMusic();
@@ -708,7 +1035,11 @@ const Game = (function () {
             myWords: {},
             guessedMine: {},
             guessedOpp: {},
-            items: [{ ink: 0, bird: 0 }, { ink: 0, bird: 0 }],
+            items: [{ note: 0, bird: 0, ink: 0 }, { note: 0, bird: 0, ink: 0 }],
+            notes: {},          // your cards with a Sticky Note: card -> word
+            oppNotes: {},       // the opponent's cards with a Sticky Note: card -> true
+            hints: {},          // Red Bird clues for the opponent's cards: card -> "e_ep_an_"
+            flashCard: null,
             locks: {},
             cheat: false,
             done: false,
@@ -718,10 +1049,11 @@ const Game = (function () {
             lastDrawAt: 0
         };
         G.painters = {
-            me: Painter.create(G.me.color, "me"),
-            opp: Painter.create(G.opp.color, "opp")
+            me: Painter.create(G.me.color, "me", G.me.look),
+            opp: Painter.create(G.opp.color, "opp", G.opp.look)
         };
         FX.clear();
+        hideQuit();
         // colours: you are orange or purple
         const st = document.getElementById("stage").style;
         st.setProperty("--me", HEX[G.me.color]);
@@ -744,6 +1076,7 @@ const Game = (function () {
         fitStage();
         showDrawView();
         Sound.startMusic();
+        toast("You have a Sticky Note (S) and a Red Bird (↓) for drawing, and an Ink Bottle (↑) for guessing!");
 
         // 3-2-1 countdown
         const n = Math.round(d.countdown / 1000);

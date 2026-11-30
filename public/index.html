@@ -15,48 +15,237 @@
      GAME HOME PAGE
      ====================================================== -->
 <div id="home-page" class="page">
+    <!-- floating doodles behind the page (decoration only) -->
+    <div class="doodles" aria-hidden="true">
+        <svg class="doodle d1" viewBox="0 0 140 40"><path d="M5 20 C20 0 35 0 50 20 S80 40 95 20 S125 0 135 20"/></svg>
+        <svg class="doodle d2" viewBox="0 0 100 100"><path d="M50 8 L61 38 L93 38 L67 57 L77 88 L50 69 L23 88 L33 57 L7 38 L39 38 Z"/></svg>
+        <svg class="doodle d3" viewBox="0 0 100 100"><path d="M50 50 a5 5 0 1 1 10 0 a10 10 0 1 1 -20 0 a15 15 0 1 1 30 0 a20 20 0 1 1 -40 0 a25 25 0 1 1 50 0"/></svg>
+        <svg class="doodle d4" viewBox="0 0 120 40"><path d="M5 30 L20 10 L35 30 L50 10 L65 30 L80 10 L95 30 L110 10"/></svg>
+        <svg class="doodle d5" viewBox="0 0 100 100"><circle cx="50" cy="50" r="34"/></svg>
+        <svg class="doodle d6" viewBox="0 0 100 100"><path d="M50 12 L88 82 L12 82 Z"/></svg>
+        <svg class="doodle d7" viewBox="0 0 140 40"><path d="M5 20 C20 0 35 0 50 20 S80 40 95 20 S125 0 135 20"/></svg>
+        <svg class="doodle d8" viewBox="0 0 100 100"><path d="M50 8 L61 38 L93 38 L67 57 L77 88 L50 69 L23 88 L33 57 L7 38 L39 38 Z"/></svg>
+        <svg class="doodle d9" viewBox="0 0 100 100"><path d="M20 80 L28 58 L70 16 L84 30 L42 72 Z M62 24 L76 38 M20 80 L36 76"/></svg>
+    </div>
+
     <header class="hero">
-        <div class="hero-row">
-            <img class="hero-painter" src="assets/img/painter/painter_orange_draw1.svg" alt="Orange painter">
-            <div>
-                <h1 class="logo"><span class="o">Flash</span><span class="p">Sketch</span></h1>
-                <p class="tagline">See it. Remember it. Sketch it. Guess theirs before they guess yours.</p>
-            </div>
-            <img class="hero-painter flip" src="assets/img/painter/painter_purple_think.svg" alt="Purple painter">
-        </div>
+        <h1 class="logo"><span class="o">Flash</span><span class="p">Sketch</span></h1>
+        <p class="tagline">See it. Remember it. Sketch it. Guess theirs before they guess yours.</p>
         <button class="mute-btn" title="Sound on/off">&#128264;</button>
     </header>
 
-    <main class="home-grid">
+    <main class="home-main">
+        <!-- The big card: sign in / register, then the lobby -->
+        <section class="play-card">
+            <!-- Sign in / register -->
+            <div id="auth" class="auth-layout">
+                <div class="showcase">
+                    <div class="showcase-stage">
+                        <div class="painter-anim">
+                            <img src="assets/img/painter/painter_orange_draw1.svg" alt="Orange painter drawing">
+                            <img src="assets/img/painter/painter_orange_draw2.svg" alt="">
+                        </div>
+                        <div class="vs-badge">VS</div>
+                        <div class="painter-anim flip">
+                            <img src="assets/img/painter/painter_purple_draw1.svg" alt="Purple painter drawing">
+                            <img src="assets/img/painter/painter_purple_draw2.svg" alt="">
+                        </div>
+                    </div>
+                    <ul class="pitch">
+                        <li><span class="pi"><svg viewBox="0 0 20 20"><path d="M11 1 3 12h6l-1 7 8-11h-6z"/></svg></span>
+                            <div><b>Words flash, then vanish</b><small>Remember them &ndash; you only see each one once</small></div></li>
+                        <li><span class="pi"><svg viewBox="0 0 20 20"><path d="M3 17l1-4L13 4l3 3-9 9zM11 6l3 3"/></svg></span>
+                            <div><b>Draw head to head, live</b><small>Watch your opponent's strokes appear as they draw</small></div></li>
+                        <li><span class="pi"><svg viewBox="0 0 20 20"><path d="M10 2S4 9 4 13a6 6 0 0 0 12 0c0-4-6-11-6-11z"/></svg></span>
+                            <div><b>Splat them with ink</b><small>Throw Ink Bottles and send Red Birds to distract them</small></div></li>
+                    </ul>
+                </div>
+
+                <div class="auth-box">
+                    <div class="tabs">
+                        <button class="tab active" data-tab="signin">Sign In</button>
+                        <button class="tab" data-tab="register">Register</button>
+                    </div>
+
+                    <form id="signin-form" class="auth-form" autocomplete="on" novalidate>
+                        <label>Username<input type="text" name="username" maxlength="16" autocomplete="username" placeholder="Your player name"></label>
+                        <label>Password<input type="password" name="password" autocomplete="current-password" placeholder="Your password"></label>
+                        <div class="form-error" id="signin-error"></div>
+                        <button type="submit" class="btn btn-orange">Sign In &amp; Play</button>
+                    </form>
+
+                    <form id="register-form" class="auth-form" style="display:none" novalidate>
+                        <label>Username<input type="text" name="username" maxlength="16" autocomplete="username" placeholder="3&ndash;16 letters, numbers or _"></label>
+                        <div class="field-error" data-for="username"></div>
+                        <label>Password<input type="password" name="password" autocomplete="new-password" placeholder="At least 6 characters"></label>
+                        <div class="field-error" data-for="password"></div>
+                        <label>Confirm password<input type="password" name="confirm" autocomplete="new-password" placeholder="Type it again"></label>
+                        <div class="field-error" data-for="confirm"></div>
+                        <p class="hint">3&ndash;16 letters, numbers or underscores. Password at least 6 characters.</p>
+                        <div class="form-error" id="register-error"></div>
+                        <button type="submit" class="btn btn-purple">Create Account</button>
+                    </form>
+                </div>
+            </div>
+
+            <!-- Lobby (shown after sign in) -->
+            <div id="lobby" style="display:none">
+                <div class="userbar">
+                    <div class="me">
+                        <button class="me-painter" id="me-painter-btn" title="Customize your character"><img id="me-painter" alt="Your painter"></button>
+                        <div><small>Signed in as</small><b id="me-name"></b></div>
+                    </div>
+                    <div class="userbar-actions">
+                        <button id="customize-btn" class="btn btn-small btn-purple">&#127912; Customize Character</button>
+                        <button id="signout-btn" class="btn btn-small btn-ghost">Sign Out</button>
+                    </div>
+                </div>
+
+                <div class="lobby-grid">
+                    <div class="lobby-main">
+                        <div id="room-panel" class="box room-box" style="display:none">
+                            <h3>Room <span id="room-id"></span></h3>
+                            <div class="room-players">
+                                <div class="slot orange" id="slot-host">
+                                    <div class="slot-painter">
+                                        <img class="p-idle" src="assets/img/painter/painter_orange_idle.svg" alt="">
+                                        <img class="p-ready" src="assets/img/painter/painter_orange_cheer.svg" alt="">
+                                    </div>
+                                    <div class="slot-name" id="room-host"></div>
+                                    <div class="rd" id="ready-host"></div>
+                                </div>
+                                <div class="vs">VS</div>
+                                <div class="slot purple" id="slot-guest">
+                                    <div class="slot-painter flip">
+                                        <img class="p-idle" src="assets/img/painter/painter_purple_idle.svg" alt="">
+                                        <img class="p-ready" src="assets/img/painter/painter_purple_cheer.svg" alt="">
+                                    </div>
+                                    <div class="slot-name" id="room-guest"></div>
+                                    <div class="rd" id="ready-guest"></div>
+                                </div>
+                            </div>
+                            <div class="settings-row" id="room-settings"></div>
+                            <div class="room-actions">
+                                <button id="ready-btn" class="btn btn-orange big">Ready</button>
+                                <button id="leave-btn" class="btn btn-ghost">Leave Room</button>
+                            </div>
+                        </div>
+
+                        <div id="create-panel" class="box create-box">
+                            <h3>Create a Room</h3>
+                            <div class="settings-form">
+                                <label>Cards per player
+                                    <select id="set-cards"></select>
+                                </label>
+                                <label>Flash time per word
+                                    <select id="set-flash"></select>
+                                </label>
+                            </div>
+                            <div class="tier-line" id="create-tier"></div>
+                            <p class="hint">Cards &times; flash time can be at most 64 seconds.</p>
+                            <button id="create-btn" class="btn btn-purple big">Create Room</button>
+                        </div>
+                    </div>
+
+                    <div class="box rooms-box">
+                        <h3>Open Rooms</h3>
+                        <ul id="room-list" class="list rooms"></ul>
+                    </div>
+
+                    <div class="box">
+                        <h3>Online Players <span class="count" id="online-count"></span></h3>
+                        <ul id="online-list" class="list players"></ul>
+                    </div>
+
+                    <div class="box">
+                        <h3>Top Players</h3>
+                        <ol id="top-list" class="list top"></ol>
+                    </div>
+                </div>
+            </div>
+        </section>
+
         <!-- Description and instructions -->
         <section class="panel about">
             <h2>What is Flash Sketch?</h2>
-            <p>Flash Sketch is a real-time, two-player speed-drawing and memory game. Words flash on screen for a
-                moment and then vanish forever. Sketch each one from memory on the right card, then race your
-                opponent to guess each other's drawings. You are <b class="c-o">Orange</b> or <b class="c-p">Purple</b>.</p>
+            <p class="lead">A real-time, two-player speed-drawing and memory game. Words flash on screen for a moment
+                and then vanish. Sketch each one from memory, then race your opponent to guess each other's drawings.
+                You play as <b class="c-o">Orange</b> or <b class="c-p">Purple</b>.</p>
 
             <h3>How a game works</h3>
-            <p>A game has <b>2 batches</b>. Each batch uses half of your cards and has three phases:</p>
+            <p class="sub">A game has <b>2 batches</b>, each using half of your cards. Every batch has three phases,
+                and you watch each other's strokes appear <b>live</b>.</p>
             <ol class="steps">
-                <li><b>Flash</b> &ndash; your secret words flash one at a time (&ldquo;Word 3 / 8&rdquo;). Word <i>k</i> belongs on
-                    card <i>k</i>. You can start drawing straight away, but the words keep coming!</li>
-                <li><b>Draw</b> &ndash; after the last word disappears you have <b>30 seconds</b> to finish. Press
-                    <b>Done</b> when you are finished; the phase ends early when both players are done.</li>
-                <li><b>Guess</b> &ndash; <b>30 seconds</b> to guess your opponent's cards. Click a card, type a guess and
-                    press Enter. A wrong guess locks that card for 2 seconds.</li>
+                <li><div class="step-art art-flash" aria-hidden="true">
+                        <img class="art-painter" src="assets/img/painter/painter_orange_think.svg" alt="">
+                        <div class="mini-word">
+                            <div class="mw-meta"><span class="cyc c1">WORD 1 / 8</span><span class="cyc c2">WORD 2 / 8</span><span class="cyc c3">WORD 3 / 8</span><span class="cyc c1 r">Food</span><span class="cyc c2 r">Vehicles</span><span class="cyc c3 r">Nature</span></div>
+                            <div class="mw-words"><b class="cyc c1">PIZZA</b><b class="cyc c2">ROCKET</b><b class="cyc c3">CACTUS</b></div>
+                            <div class="mw-bar"><i></i></div>
+                        </div>
+                        <svg class="art-bolt" viewBox="0 0 20 20"><path d="M11 1 3 12h6l-1 7 8-11h-6z"/></svg>
+                    </div>
+                    <span class="step-n">1</span><b>Flash</b>
+                    <p>Your secret words flash one at a time (&ldquo;Word 3 / 8&rdquo;). Word <i>k</i> goes on card <i>k</i>.
+                        Start drawing straight away &ndash; the words keep coming!</p></li>
+                <li><div class="step-art art-draw" aria-hidden="true">
+                        <div class="mini-canvas"><span class="mc-num">Card 1</span><svg viewBox="0 0 120 80"><path class="pz-slice" pathLength="1" d="M28 14 Q62 4 96 20 L56 74 Z"/><path class="pz-crust" pathLength="1" d="M28 14 Q62 4 96 20"/><circle class="pz-top" pathLength="1" cx="56" cy="27" r="6"/><circle class="pz-top" pathLength="1" cx="72" cy="35" r="5"/><circle class="pz-top" pathLength="1" cx="55" cy="46" r="5"/></svg></div>
+                        <div class="art-anim"><img src="assets/img/painter/painter_orange_draw1.svg" alt=""><img src="assets/img/painter/painter_orange_draw2.svg" alt=""></div>
+                    </div>
+                    <span class="step-n">2</span><b>Draw</b>
+                    <p><b>30 seconds</b> to finish after the last word. Press <b>Done</b>; the phase ends early when
+                        both players are done.</p></li>
+                <li><div class="step-art art-guess" aria-hidden="true">
+                        <div class="guess-side">
+                            <div class="mini-grid">
+                                <i class="mg"></i>
+                                <i class="mg flipper"><span class="mg-front"><svg viewBox="0 0 120 80"><path class="pz-slice" pathLength="1" d="M28 14 Q62 4 96 20 L56 74 Z"/><path class="pz-crust" pathLength="1" d="M28 14 Q62 4 96 20"/><circle class="pz-top" pathLength="1" cx="56" cy="27" r="6"/><circle class="pz-top" pathLength="1" cx="72" cy="35" r="5"/><circle class="pz-top" pathLength="1" cx="55" cy="46" r="5"/></svg></span><span class="mg-back">PIZZA</span></i>
+                                <i class="mg"></i><i class="mg"></i>
+                            </div>
+                            <div class="mini-input"><span class="typed">pizza</span><span class="caret"></span></div>
+                            <span class="art-points">+10</span>
+                        </div>
+                        <img class="art-painter flip" src="assets/img/painter/painter_purple_think.svg" alt="">
+                    </div>
+                    <span class="step-n">3</span><b>Guess</b>
+                    <p>Click a card, type, press Enter (a wrong guess locks it for 2 s). <b>Guess every card first</b> and
+                        the stage ends for both! Press <b>Done</b> and your opponent gets 10 s more. Max 30 s.</p></li>
             </ol>
-            <p>Your opponent watches your strokes appear <b>live</b> while you draw, and you watch theirs.</p>
 
-            <h3>Scoring</h3>
-            <ul>
-                <li>A correct guess gives <b>+10</b> to the guesser and <b>+5</b> to the painter whose card was guessed &ndash; so guess fast and draw clearly!</li>
-                <li>Each item you still hold at the end is worth <b>+3</b>.</li>
-                <li>The difficulty multiplier applies to every point. Highest score wins; ties go to the player with
-                    more correct guesses.</li>
-            </ul>
+            <div class="two-up">
+                <div>
+                    <h3>Scoring</h3>
+                    <ul class="facts">
+                        <li>Correct guess: <b>+10</b> to you, <b>+5</b> to the painter</li>
+                        <li>Each item still held at the end: <b>+3</b></li>
+                        <li>The difficulty multiplier applies to every point</li>
+                        <li>Highest score wins; ties go to more correct guesses</li>
+                        <li>Quitting a game counts as a <b>loss</b></li>
+                    </ul>
+                </div>
+                <div>
+                    <h3>Items</h3>
+                    <p class="sub">You start with <b>1 of each</b>. Every correct guess has a <b>50% chance</b> of
+                        another (hold up to 5). Every item helps <i>you</i> score:</p>
+                    <div class="items-info">
+                        <div class="item-card"><img src="assets/img/sticky_note.svg" alt="Sticky Note">
+                            <div><b>Sticky Note</b> <kbd>S</kbd> <small>while drawing</small><br>Sticks the current word onto your
+                                card so you don't have to remember it.</div>
+                        </div>
+                        <div class="item-card"><img src="assets/img/bird_up.svg" alt="Red Bird">
+                            <div><b>Red Bird</b> <kbd>&darr;</kbd> <small>while drawing</small><br>Steals letters of your opponent's
+                                word and pins them on their card as a clue for guessing.</div>
+                        </div>
+                        <div class="item-card"><img src="assets/img/ink_bottle.svg" alt="Ink Bottle">
+                            <div><b>Ink Bottle</b> <kbd>&uarr;</kbd> <small>while guessing</small><br>Splats your opponent's
+                                screen to slow their guessing &ndash; they have to scrub it off.</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
 
-            <h3>Your Painter</h3>
-            <p>Each player is a painter who stands in their score box and reacts to everything that happens:</p>
+            <h3>Your painter</h3>
+            <p class="sub">Each player is a painter who stands in their score box and reacts to everything that happens.</p>
             <div class="painter-gallery">
                 <figure><img src="assets/img/painter/painter_orange_draw1.svg" alt=""><figcaption>Drawing</figcaption></figure>
                 <figure><img src="assets/img/painter/painter_orange_think.svg" alt=""><figcaption>Guessing</figcaption></figure>
@@ -67,111 +256,18 @@
                 <figure><img src="assets/img/painter/painter_orange_sad.svg" alt=""><figcaption>Wrong</figcaption></figure>
             </div>
 
-            <h3>Items</h3>
-            <p>Every correct guess has a <b>50% chance</b> to give you an item (max 3). Items earned in batch 1 are used in
-                batch 2, during the Flash and Draw phases:</p>
-            <div class="items-info">
-                <div class="item-card"><img src="assets/img/ink_bottle.svg" alt="Ink Bottle">
-                    <div><b>Ink Bottle</b> <kbd>&uarr;</kbd><br>Splats over your opponent's active card for 3 seconds.</div>
-                </div>
-                <div class="item-card"><img src="assets/img/bird_up.svg" alt="Red Bird">
-                    <div><b>Sneaky Red Bird</b> <kbd>&darr;</kbd><br>Covers your opponent's word box for 2 seconds.</div>
-                </div>
-            </div>
-
             <h3>Controls</h3>
-            <table class="controls">
-                <tr><td>Draw</td><td>Hold the left mouse button and drag on your card</td></tr>
-                <tr><td>Switch card</td><td><kbd>&larr;</kbd> <kbd>&rarr;</kbd> or click a card in your deck</td></tr>
-                <tr><td>Guess</td><td>Click a card (or <kbd>Tab</kbd>), type, <kbd>Enter</kbd></td></tr>
-                <tr><td>Throw Ink Bottle</td><td><kbd>&uarr;</kbd></td></tr>
-                <tr><td>Send Red Bird</td><td><kbd>&darr;</kbd></td></tr>
-                <tr><td>Tools</td><td>6 colours, 3 brush sizes, eraser, clear card</td></tr>
-            </table>
+            <dl class="controls">
+                <div><dt>Draw</dt><dd>Hold the left mouse button on your card</dd></div>
+                <div><dt>Switch card</dt><dd><kbd>&larr;</kbd> <kbd>&rarr;</kbd> or click a card in your deck</dd></div>
+                <div><dt>Guess</dt><dd>Click a card (or <kbd>Tab</kbd>), type, <kbd>Enter</kbd></dd></div>
+                <div><dt>Use items</dt><dd><kbd>S</kbd> Sticky Note &nbsp;<kbd>&darr;</kbd> Red Bird &nbsp;<kbd>&uarr;</kbd> Ink Bottle</dd></div>
+                <div><dt>Shapes</dt><dd><kbd>R</kbd> square, <kbd>T</kbd> triangle, <kbd>C</kbd> circle &ndash; drag to size, <kbd>Shift</kbd> = perfect; <kbd>B</kbd> brush</dd></div>
+                <div><dt>Tools</dt><dd>6 colours, 3 sizes, eraser <kbd>E</kbd>, clear card</dd></div>
+                <div><dt>Quit game</dt><dd><kbd>Esc</kbd> or the <b>Quit</b> button (counts as a loss)</dd></div>
+            </dl>
             <p class="hint">Testing on one computer? Use two different browsers (or a normal and a private window),
                 because one browser shares one login.</p>
-        </section>
-
-        <section class="panel side">
-            <!-- Sign in / register -->
-            <div id="auth">
-                <div class="tabs">
-                    <button class="tab active" data-tab="signin">Sign In</button>
-                    <button class="tab" data-tab="register">Register</button>
-                </div>
-
-                <form id="signin-form" class="auth-form" autocomplete="on" novalidate>
-                    <label>Username<input type="text" name="username" maxlength="16" autocomplete="username"></label>
-                    <label>Password<input type="password" name="password" autocomplete="current-password"></label>
-                    <div class="form-error" id="signin-error"></div>
-                    <button type="submit" class="btn btn-orange">Sign In</button>
-                </form>
-
-                <form id="register-form" class="auth-form" style="display:none" novalidate>
-                    <label>Username<input type="text" name="username" maxlength="16" autocomplete="username"></label>
-                    <div class="field-error" data-for="username"></div>
-                    <label>Password<input type="password" name="password" autocomplete="new-password"></label>
-                    <div class="field-error" data-for="password"></div>
-                    <label>Confirm password<input type="password" name="confirm" autocomplete="new-password"></label>
-                    <div class="field-error" data-for="confirm"></div>
-                    <p class="hint">3&ndash;16 letters, numbers or underscores. Password at least 6 characters.</p>
-                    <div class="form-error" id="register-error"></div>
-                    <button type="submit" class="btn btn-purple">Create Account</button>
-                </form>
-            </div>
-
-            <!-- Lobby (shown after sign in) -->
-            <div id="lobby" style="display:none">
-                <div class="userbar">
-                    <span>Signed in as <b id="me-name"></b></span>
-                    <button id="signout-btn" class="btn btn-small btn-ghost">Sign Out</button>
-                </div>
-
-                <div id="room-panel" class="box" style="display:none">
-                    <h3>Room <span id="room-id"></span></h3>
-                    <div class="room-players">
-                        <div class="slot orange"><span class="dot"></span><span id="room-host"></span><span class="rd" id="ready-host"></span></div>
-                        <div class="vs">VS</div>
-                        <div class="slot purple"><span class="dot"></span><span id="room-guest"></span><span class="rd" id="ready-guest"></span></div>
-                    </div>
-                    <div class="settings-row" id="room-settings"></div>
-                    <div class="room-actions">
-                        <button id="ready-btn" class="btn btn-orange">Ready</button>
-                        <button id="leave-btn" class="btn btn-ghost">Leave Room</button>
-                    </div>
-                </div>
-
-                <div id="create-panel" class="box">
-                    <h3>Create a Room</h3>
-                    <div class="settings-form">
-                        <label>Cards per player
-                            <select id="set-cards"></select>
-                        </label>
-                        <label>Flash time per word
-                            <select id="set-flash"></select>
-                        </label>
-                    </div>
-                    <div class="tier-line" id="create-tier"></div>
-                    <p class="hint">Cards &times; flash time can be at most 64 seconds.</p>
-                    <button id="create-btn" class="btn btn-purple">Create Room</button>
-                </div>
-
-                <div class="box">
-                    <h3>Open Rooms</h3>
-                    <ul id="room-list" class="list"></ul>
-                </div>
-
-                <div class="box two-col">
-                    <div>
-                        <h3>Online Players</h3>
-                        <ul id="online-list" class="list small"></ul>
-                    </div>
-                    <div>
-                        <h3>Top Players</h3>
-                        <ol id="top-list" class="list small"></ol>
-                    </div>
-                </div>
-            </div>
         </section>
     </main>
 </div>
@@ -186,8 +282,9 @@
             <div class="pbox" id="pbox-me">
                 <div class="pname"><span class="dot"></span><span class="name"></span><span class="mask" title="Cheat mode on">&#127917;</span></div>
                 <div class="pscore">0</div>
-                <div class="pitems"><span class="it ink"><img src="assets/img/ink_bottle.svg" alt="">&times;<b>0</b></span>
-                    <span class="it bird"><img src="assets/img/bird_mid.svg" alt="">&times;<b>0</b></span></div>
+                <div class="pitems"><span class="it note" title="Sticky Notes"><img src="assets/img/sticky_note.svg" alt="">&times;<b>0</b></span>
+                    <span class="it bird" title="Red Birds"><img src="assets/img/bird_mid.svg" alt="">&times;<b>0</b></span>
+                    <span class="it ink" title="Ink Bottles"><img src="assets/img/ink_bottle.svg" alt="">&times;<b>0</b></span></div>
             </div>
 
             <div class="center">
@@ -206,8 +303,9 @@
             <div class="pbox right" id="pbox-opp">
                 <div class="pname"><span class="mask" title="Cheat mode on">&#127917;</span><span class="name"></span><span class="dot"></span></div>
                 <div class="pscore">0</div>
-                <div class="pitems"><span class="it ink"><img src="assets/img/ink_bottle.svg" alt="">&times;<b>0</b></span>
-                    <span class="it bird"><img src="assets/img/bird_mid.svg" alt="">&times;<b>0</b></span></div>
+                <div class="pitems"><span class="it note" title="Sticky Notes"><img src="assets/img/sticky_note.svg" alt="">&times;<b>0</b></span>
+                    <span class="it bird" title="Red Birds"><img src="assets/img/bird_mid.svg" alt="">&times;<b>0</b></span>
+                    <span class="it ink" title="Ink Bottles"><img src="assets/img/ink_bottle.svg" alt="">&times;<b>0</b></span></div>
             </div>
         </div>
 
@@ -215,14 +313,24 @@
         <div id="draw-view" class="view">
             <div class="tools">
                 <div class="tool-group colors"></div>
+                <div class="tool-sep"></div>
                 <div class="tool-group sizes"></div>
-                <button class="tool eraser" title="Eraser">&#9003;</button>
+                <div class="tool-sep"></div>
+                <div class="tool-group modes">
+                    <button class="tool mode sel" data-mode="brush" title="Brush (B)"><svg viewBox="0 0 24 24"><path d="M4 20c0-3 1.5-4.5 3.5-4.5s3 1.5 3 3c0 1.8-2 2.5-6.5 1.5zM9.5 14.5 19 5l1.5 1.5L11 16"/></svg></button>
+                    <button class="tool mode" data-mode="rect" title="Square (R) - drag to size it, hold Shift for a perfect square"><svg viewBox="0 0 24 24"><rect x="4.5" y="4.5" width="15" height="15" rx="1"/></svg></button>
+                    <button class="tool mode" data-mode="tri" title="Triangle (T) - drag down for &#9650;, up for &#9660;"><svg viewBox="0 0 24 24"><path d="M12 4.5 20 19H4z"/></svg></button>
+                    <button class="tool mode" data-mode="ellipse" title="Circle (C) - drag to size it, hold Shift for a perfect circle"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5"/></svg></button>
+                </div>
+                <div class="tool-sep"></div>
+                <button class="tool eraser" title="Eraser (E)">&#9003;</button>
                 <button class="tool clear" title="Clear card">&#128465;</button>
             </div>
             <div class="my-area">
                 <div class="big-wrap">
                     <canvas id="big-canvas" width="600" height="450"></canvas>
                     <div class="big-label"><span id="big-num"></span><span id="big-xray" class="xray-label"></span></div>
+                    <div id="big-note"></div>
                 </div>
                 <div class="deck-row">
                     <button class="deck-nav" id="deck-prev">&#9664;</button>
@@ -235,8 +343,12 @@
                 <div id="opp-live" class="card-grid"></div>
                 <div class="opp-status" id="opp-status"></div>
                 <div class="item-keys">
-                    <div class="ik" id="ik-ink"><kbd>&uarr;</kbd> Ink Bottle <b>0</b></div>
-                    <div class="ik" id="ik-bird"><kbd>&darr;</kbd> Red Bird <b>0</b></div>
+                    <button class="ik" id="ik-note" title="Stick the current word onto your card"><img src="assets/img/sticky_note.svg" alt="">
+                        <span><kbd>S</kbd> Sticky Note <b class="cnt">0</b></span></button>
+                    <button class="ik" id="ik-bird" title="Steal letters of your opponent's word as a clue"><img src="assets/img/bird_mid.svg" alt="">
+                        <span><kbd>&darr;</kbd> Red Bird <b class="cnt">0</b></span></button>
+                    <button class="ik later" id="ik-ink" title="Ink Bottles are thrown while guessing"><img src="assets/img/ink_bottle.svg" alt="">
+                        <span><kbd>&uarr;</kbd> Ink <small>for guessing</small> <b class="cnt">0</b></span></button>
                 </div>
                 <button id="done-btn" class="btn btn-orange big">Done</button>
             </div>
@@ -256,12 +368,15 @@
             </div>
             <div class="preview-col">
                 <div class="preview-wrap"><canvas id="preview-canvas" width="600" height="450"></canvas>
-                    <div id="preview-num"></div><div id="preview-xray" class="xray-label"></div></div>
+                    <div id="preview-num"></div><div id="preview-xray" class="xray-label"></div><div id="preview-hint"></div></div>
                 <form id="guess-form" autocomplete="off">
                     <input type="text" id="guess-input" maxlength="30" placeholder="Type your guess and press Enter">
                     <button type="submit" class="btn btn-orange">Guess</button>
                 </form>
                 <div id="guess-msg"></div>
+                <button class="ik ink-guess" id="ik-ink-guess" title="Splat your opponent's screen to slow their guessing">
+                    <img src="assets/img/ink_bottle.svg" alt=""><span><kbd>&uarr;</kbd> Throw ink at <b class="opp-name"></b></span><b class="cnt">0</b></button>
+                <button id="done-guess-btn" class="btn btn-purple" title="Stop guessing: your opponent then gets 10 seconds">I'm done guessing</button>
                 <ul id="my-guess-history"></ul>
             </div>
         </div>
@@ -271,6 +386,18 @@
         <div id="overlay" style="display:none"><div id="overlay-text"></div><div id="overlay-sub"></div></div>
         <div id="cheat-badge">CHEAT ON</div>
         <button class="mute-btn in-game" title="Sound on/off">&#128264;</button>
+        <button id="quit-btn" title="Quit this game (Esc)">Quit</button>
+
+        <div id="quit-confirm" style="display:none">
+            <div class="quit-box">
+                <h3>Quit this game?</h3>
+                <p>Quitting counts as a <b>loss</b> on the leaderboard and gives <b class="opp-name"></b> the win.</p>
+                <div class="quit-actions">
+                    <button id="quit-no" class="btn btn-ghost">Keep playing</button>
+                    <button id="quit-yes" class="btn btn-danger">Quit game</button>
+                </div>
+            </div>
+        </div>
     </div>
 </div>
 
@@ -278,6 +405,7 @@
      GAME OVER PAGE
      ====================================================== -->
 <div id="over-page" class="page" style="display:none">
+    <canvas id="confetti" aria-hidden="true"></canvas>
     <div class="over-wrap">
         <div id="result-banner">
             <div class="res-wrap" id="res-w0"><img id="res-p0" alt=""></div>
@@ -323,6 +451,30 @@
     </div>
 </div>
 
+<!-- Customize Character -->
+<div id="char-modal" style="display:none">
+    <div class="char-box">
+        <h2>Customize Character</h2>
+        <div class="char-layout">
+            <div class="char-preview">
+                <img id="char-img" alt="Your painter">
+                <div class="char-floor"></div>
+            </div>
+            <div class="char-options">
+                <h3>Skin tone</h3>
+                <div class="swatches" id="skin-swatches"></div>
+                <h3>Outfit colour <span id="outfit-name"></span></h3>
+                <div class="swatches" id="outfit-swatches"></div>
+                <p class="hint">&ldquo;Team&rdquo; wears orange when you host a room and purple when you join one.</p>
+            </div>
+        </div>
+        <div class="char-actions">
+            <button id="char-cancel" class="btn btn-ghost">Cancel</button>
+            <button id="char-save" class="btn btn-orange">Save Character</button>
+        </div>
+    </div>
+</div>
+
 <div id="toast"></div>
 
 <!-- sounds -->
@@ -344,6 +496,7 @@
 <script src="js/sound.js"></script>
 <script src="js/fx.js"></script>
 <script src="js/painter.js"></script>
+<script src="js/character.js"></script>
 <script src="js/auth.js"></script>
 <script src="js/lobby.js"></script>
 <script src="js/game.js"></script>

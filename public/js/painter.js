@@ -6,27 +6,68 @@
 //    throw1/throw2 (throwing an item), splat (hit by ink),
 //    duck (Red Bird), cheer (correct guess), sad (wrong guess),
 //    win / lose (game over page)
+//  Players can customise their painter (skin tone + outfit colour):
+//  the orange drawings are loaded once and recoloured on the fly.
 // ============================================================
 const Painter = (function () {
     const POSES = ["idle", "draw1", "draw2", "think", "throw1", "throw2", "splat", "duck", "cheer", "sad", "win", "lose"];
     const W = 86, H = 100;           // drawn size on the stage
-    const img = {};
+
+    // 6 skin tones (index 1 is the original drawing) and 14 outfit colours
+    const SKINS = ["#ffe3c8", "#ffd2a6", "#e8b384", "#c68b5e", "#94603d", "#5e3b24"];
+    const OUTFITS = {
+        red: "#e53935", orange: "#ff8a00", yellow: "#fdd835", green: "#43a047", teal: "#00a6a6",
+        cerulean: "#2a9df4", blue: "#1e5eff", indigo: "#4b3fc4", purple: "#8b3dff", magenta: "#e6007e",
+        brown: "#8d5524", white: "#f2f2f2", grey: "#9a9aa6", black: "#2e2c33"
+    };
 
     const src = (color, pose) => `assets/img/painter/painter_${color}_${pose}.svg`;
-    ["orange", "purple"].forEach(color => POSES.forEach(pose => {
-        const i = new Image();
-        i.src = src(color, pose);
-        img[color + "_" + pose] = i;
-    }));
+
+    // ---------- recolouring ----------
+    const base = {};                 // pose -> SVG text of the orange drawing
+    const ready = Promise.all(POSES.map(pose =>
+        fetch(src("orange", pose)).then(r => r.text()).then(t => { base[pose] = t; }))).catch(() => {});
+
+    const hex = n => n.toString(16).padStart(2, "0");
+    const mix = function (a, b, k) {             // blend colour a towards colour b by k (0..1)
+        const p = c => [1, 3, 5].map(i => parseInt(c.substr(i, 2), 16));
+        const x = p(a), y = p(b);
+        return "#" + x.map((v, i) => hex(Math.round(v + (y[i] - v) * k))).join("");
+    };
+    const lookColours = function (look, team) {
+        const skin = SKINS[look && Number.isInteger(look.skin) ? look.skin : 1] || SKINS[1];
+        const main = OUTFITS[look && look.outfit] || OUTFITS[team] || OUTFITS.orange;
+        return { skin, main };
+    };
+
+    // URL of one pose in a player's colours (team = "orange" / "purple", used when the outfit is "team colour")
+    const urls = {};
+    const url = function (look, team, pose) {
+        const { skin, main } = lookColours(look, team);
+        const key = skin + main + pose;
+        if (urls[key]) return urls[key];
+        if (!base[pose]) return src(team === "purple" ? "purple" : "orange", pose);   // drawings not loaded yet
+        const swap = { "#ff8a00": main, "#c96a00": mix(main, "#000000", 0.28), "#ffb347": mix(main, "#ffffff", 0.35), "#ffd2a6": skin };
+        const svg = base[pose].replace(/#(ff8a00|c96a00|ffb347|ffd2a6)\b/gi, m => swap[m.toLowerCase()]);
+        return (urls[key] = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg));
+    };
+    const images = {};
+    const image = function (look, team, pose) {
+        const u = url(look, team, pose);
+        if (!images[u]) { const i = new Image(); i.src = u; images[u] = i; }
+        return images[u];
+    };
 
     // side "me" = left score box, facing right; side "opp" = right score box, mirrored
-    function P(color, side) {
+    function P(color, side, look) {
         this.color = color;
         this.side = side;
+        this.look = look || null;
         this.base = "idle";          // continuous state (idle / draw / think)
         this.timed = null;           // short reaction that overrides the base state
         this.start = 0;
         this.dur = 0;
+        POSES.forEach(pose => image(this.look, this.color, pose));   // start loading every pose
     }
 
     // Play a reaction for `ms` milliseconds
@@ -96,8 +137,8 @@ const Painter = (function () {
                 break;
         }
 
-        const sprite = img[this.color + "_" + pose];
-        if (!sprite || !sprite.complete) return;
+        const sprite = image(this.look, this.color, pose);
+        if (!sprite.complete || !sprite.naturalWidth) return;
         ctx.save();
         ctx.translate(b.x + b.w / 2 + (this.side === "me" ? dx : -dx), b.y + b.h + dy);
         ctx.scale(this.side === "me" ? sx : -sx, sy);
@@ -105,7 +146,7 @@ const Painter = (function () {
         ctx.restore();
     };
 
-    const create = (color, side) => new P(color, side);
+    const create = (color, side, look) => new P(color, side, look);
 
-    return { create, src, POSES };
+    return { create, src, url, POSES, SKINS, OUTFITS, ready };
 })();

@@ -21,8 +21,21 @@ const GUESS_TIME = 30000;     // ms for the guess phase
 const COUNTDOWN_TIME = 3000;  // 3-2-1 before the game
 const INTERLUDE_TIME = 2500;  // pause between batch 1 and batch 2
 const WRONG_LOCK = 2000;      // a wrong guess locks that card for the guesser
+const LAST_CHANCE = 10000;    // after one player presses "Done Guessing", the other gets this long
 const ITEM_CHANCE = 0.5;      // chance of an item per correct guess
-const MAX_ITEMS = 3;          // items held at once
+const MAX_ITEMS = 5;          // items held at once
+// Every item helps the player who uses it:
+//   note - Sticky Note (while drawing): sticks the word on your own card, so you draw it better
+//   bird - Red Bird (while drawing): steals letters of the opponent's word as a clue for guessing it
+//   ink  - Ink Bottle (while guessing): splats the opponent's screen to slow down their guessing
+const ITEM_TYPES = ["note", "bird", "ink"];
+const STARTING_ITEMS = 1;     // of each type at the start of a game
+const BIRD_SHARE = 1 / 3;     // a Red Bird steals about a third of a word's letters (never all of them)
+
+// Character looks: 6 skin tones and 14 outfit colours (null outfit = your team colour)
+const SKIN_TONES = 6;
+const OUTFITS = ["red", "orange", "yellow", "green", "teal", "cerulean", "blue", "indigo",
+    "purple", "magenta", "brown", "white", "grey", "black"];
 const POINTS_PER_GUESS = 10;  // to the guesser
 const POINTS_PER_DRAWING = 5; // to the painter whose card was guessed
 const POINTS_PER_ITEM = 3;    // leftover items at the end
@@ -39,7 +52,11 @@ function writeUsers(users) {
     fs.writeFileSync(USERS_FILE, JSON.stringify(users, null, "  "));
 }
 function emptyStats() {
-    return { games: 0, wins: 0, bestScore: 0, correct: 0, attempts: 0 };
+    return { games: 0, wins: 0, quits: 0, bestScore: 0, correct: 0, attempts: 0 };
+}
+// Older accounts were saved before some fields existed (e.g. quits)
+function statsOf(user) {
+    return Object.assign(emptyStats(), user.stats);
 }
 
 // Difficulty tier from the flash time
@@ -59,6 +76,19 @@ function validSettings(s) {
     if (isNaN(flash) || flash < 0.5 || flash > 8 || Math.round(flash * 2) !== flash * 2) return null;
     if (cards * flash > 64) return null;
     return { cards, flash };
+}
+
+// A saved character look, or null if it is not valid
+function validLook(l) {
+    if (!l) return null;
+    const skin = parseInt(l.skin, 10);
+    if (!Number.isInteger(skin) || skin < 0 || skin >= SKIN_TONES) return null;
+    if (l.outfit === null || l.outfit === undefined || l.outfit === "team") return { skin, outfit: null };
+    return OUTFITS.includes(l.outfit) ? { skin, outfit: l.outfit } : null;
+}
+function lookOf(name) {
+    const u = name ? readUsers()[name] : null;
+    return (u && validLook(u.look)) || { skin: 1, outfit: null };
 }
 
 // Guess comparison ignores case, spaces and hyphens
@@ -104,7 +134,7 @@ app.post("/register", (req, res) => {
     users[username] = { password: bcrypt.hashSync(password, 10), stats: emptyStats() };
     writeUsers(users);
     req.session.user = { username };
-    res.json({ status: "success", user: { username } });
+    res.json({ status: "success", user: { username, look: lookOf(username) } });
 });
 
 // Sign in
@@ -122,13 +152,14 @@ app.post("/signin", (req, res) => {
         return res.json({ status: "error", error: "Incorrect username or password." });
     }
     req.session.user = { username: name };
-    res.json({ status: "success", user: { username: name } });
+    res.json({ status: "success", user: { username: name, look: lookOf(name) } });
 });
 
 // Check the browser's login session
 app.get("/validate", (req, res) => {
     if (!req.session.user) return res.json({ status: "error", error: "Not signed in." });
-    res.json({ status: "success", user: req.session.user });
+    const username = req.session.user.username;
+    res.json({ status: "success", user: { username, look: lookOf(username) } });
 });
 
 // Sign out
@@ -149,18 +180,20 @@ function buildLeaderboard() {
     const users = readUsers();
     const rows = [];
     for (const name in users) {
-        const s = users[name].stats || emptyStats();
+        const s = statsOf(users[name]);
         if (s.games > 0) {
             rows.push({
                 username: name,
                 bestScore: s.bestScore,
                 games: s.games,
                 wins: s.wins,
+                quits: s.quits,
                 accuracy: s.attempts ? Math.round((s.correct / s.attempts) * 100) : 0
             });
         }
     }
-    rows.sort((a, b) => b.bestScore - a.bestScore || b.accuracy - a.accuracy || b.wins - a.wins);
+    // Best score first; ties: accuracy, then wins, then fewer quits
+    rows.sort((a, b) => b.bestScore - a.bestScore || b.accuracy - a.accuracy || b.wins - a.wins || a.quits - b.quits);
     rows.forEach((r, i) => (r.rank = i + 1));
     return rows;
 }
@@ -207,7 +240,8 @@ function roomState(r) {
         guest: r.guest,
         settings: r.settings,
         tier: tierFor(r.settings.flash),
-        ready: r.ready
+        ready: r.ready,
+        looks: { host: lookOf(r.host), guest: r.guest ? lookOf(r.guest) : null }
     };
 }
 function sendRoom(r) {
@@ -224,8 +258,8 @@ function leaveRoom(name, reason) {
     const other = r.host === name ? r.guest : r.host;
 
     if (r.game && !r.game.over) {
-        // Leaving in the middle of a game = forfeit
-        endGame(r.game, r.game.players.findIndex(p => p.name === name));
+        // Leaving in the middle of a game (Quit button, closing the tab, signing out) = forfeit
+        endGame(r.game, r.game.players.findIndex(p => p.name === name), reason || "left");
     }
 
     if (r.game) {
@@ -366,6 +400,7 @@ io.on("connection", socket => {
     socket.on("active", d => {
         const g = myGame();
         if (!g || !d) return;
+        if (ownCardInBatch(g, d.card)) me(g).active = d.card;   // the card a Red Bird steals from while drawing
         sendTo(opp(g).name, "oppActive", { card: d.card });
     });
 
@@ -382,21 +417,59 @@ io.on("connection", socket => {
 
     socket.on("guess", d => {
         const g = myGame();
-        if (!g || !d || g.phase !== "guess") return;
+        if (!g || !d || g.phase !== "guess" || me(g).guessDone) return;
         handleGuess(g, me(g), opp(g), d.card, d.text);
     });
 
+    socket.on("doneGuessing", () => {
+        const g = myGame();
+        if (g) doneGuessing(g, me(g));
+    });
+
+    // Items. Both players get told at the same moment, so the animations on the two screens line up.
     socket.on("useItem", d => {
         const g = myGame();
-        if (!g || !d || (g.phase !== "flash" && g.phase !== "draw")) return;
-        const p = me(g);
-        const type = d.type === "bird" ? "bird" : "ink";
+        if (!g || !d || !ITEM_TYPES.includes(d.type)) return;
+        const p = me(g), o = opp(g), type = d.type;
         if (p.items[type] <= 0) return;
+        const drawing = g.phase === "flash" || g.phase === "draw";
+        let mine, theirs;   // what the user and the opponent are told
+        if (type === "note") {
+            if (!drawing) return socket.emit("notice", "Sticky Notes are used while drawing.");
+            // the word flashing right now, or (while drawing) the card you are working on
+            const card = g.phase === "flash" ? g.flashCard : (ownCardInBatch(g, d.card) ? d.card : p.active);
+            if (p.notes[card]) return socket.emit("notice", "That card already has a Sticky Note.");
+            p.notes[card] = true;
+            mine = { card, word: p.cards[card].word };
+            theirs = { card };                       // the opponent sees a note, not the word
+        } else if (type === "bird") {
+            if (!drawing) return socket.emit("notice", "Red Birds are sent while drawing.");
+            const stolen = stealLetters(g, p, o);
+            if (!stolen) return socket.emit("notice", "There are no letters left to steal.");
+            mine = stolen;
+            theirs = { card: stolen.card, steal: stolen.steal };
+        } else {
+            if (g.phase !== "guess") return socket.emit("notice", "Ink Bottles are thrown while guessing.");
+            mine = {};
+            theirs = {};
+        }
         p.items[type]--;
         p.itemsUsed++;
-        sendTo(opp(g).name, "itemHit", { type });
-        socket.emit("itemThrown", { type });
+        socket.emit("itemThrown", Object.assign({ type }, mine));
+        sendTo(o.name, "itemHit", Object.assign({ type }, theirs));
         sendScores(g);
+    });
+
+    // Character customisation (from the lobby)
+    socket.on("setLook", (l, ack) => {
+        const look = validLook(l);
+        const users = readUsers();
+        if (!look || !users[name]) return typeof ack === "function" && ack({ status: "error" });
+        users[name].look = look;
+        writeUsers(users);
+        const r = rooms.get(userRoom.get(name));
+        if (r && !r.game) sendRoom(r);              // the other player sees the new look in the waiting room
+        if (typeof ack === "function") ack({ status: "success", look });
     });
 
     socket.on("cheat", () => {
@@ -420,6 +493,12 @@ io.on("connection", socket => {
 
     socket.on("leaveGame", () => leaveRoom(name));
 
+    // Quit button during a game: counts as a loss (see endGame)
+    socket.on("quitGame", ack => {
+        leaveRoom(name, "quit");
+        if (typeof ack === "function") ack();   // stats are saved by now
+    });
+
     socket.on("disconnect", () => {
         if (online.get(name) === socket) {
             leaveRoom(name, "disconnected");
@@ -438,8 +517,12 @@ function makePlayer(name, color, index, words) {
         words,                                   // [{word, category}] one per card
         cards: words.map(w => ({ word: w.word, category: w.category, guessed: false, guessTime: null, guesses: [] })),
         score: 0,
-        items: { ink: 0, bird: 0 },
-        itemsEarned: 0,
+        look: lookOf(name),                      // character skin tone and outfit colour
+        items: { note: STARTING_ITEMS, bird: STARTING_ITEMS, ink: STARTING_ITEMS },
+        itemsEarned: 0,                          // from correct guesses (not the starting items)
+        active: 0,                               // the card this player is drawing on
+        notes: {},                               // card -> true: own cards with a Sticky Note
+        hints: {},                               // card -> letter positions stolen from the opponent's word
         itemsUsed: 0,
         correct: 0,
         attempts: 0,
@@ -479,7 +562,7 @@ function startGame(r) {
     g.players.forEach(p => {
         sendTo(p.name, "gameStart", {
             you: p.index,
-            players: g.players.map(q => ({ name: q.name, color: q.color })),
+            players: g.players.map(q => ({ name: q.name, color: q.color, look: q.look })),
             settings: g.settings,
             tier: g.tier,
             mult: g.mult,
@@ -489,6 +572,7 @@ function startGame(r) {
             countdown: COUNTDOWN_TIME
         });
     });
+    sendScores(g); // shows the starting items straight away
     broadcastLobby();
     later(g, COUNTDOWN_TIME, () => startBatch(g, 0));
 }
@@ -526,6 +610,7 @@ function startBatch(g, b) {
     g.players.forEach(p => {
         p.done = false;
         p.locks = {};
+        p.active = b * g.h;
         sendTo(p.name, "batchStart", { batch: b, firstCard: b * g.h, cardsPerBatch: g.h });
     });
     g.players.forEach(p => p.cheat && sendCheatData(g, p));
@@ -539,6 +624,7 @@ function startFlash(g) {
     const flashNext = () => {
         if (i >= g.h) return startDraw(g);
         const card = g.batch * g.h + i;
+        g.flashCard = card;   // both players see word i of their own batch at the same time
         g.players.forEach(p => {
             const w = p.cards[card];
             // Only the player's OWN word is ever sent to them
@@ -555,9 +641,34 @@ function startDraw(g) {
     later(g, DRAW_TIME, () => startGuess(g));
 }
 
+// The guess stage ends because of what the players do; the timer is only a safety cap:
+//   - a player guesses all of the opponent's cards (a sweep): ends at once for both
+//   - a player presses "Done Guessing": the other player gets a 10 second last chance
+//   - both players are done: ends at once
 function startGuess(g) {
+    g.players.forEach(p => { p.guessDone = false; });
+    g.lastChance = 0;
     setPhase(g, "guess", GUESS_TIME);
     later(g, GUESS_TIME, () => endBatch(g));
+}
+function finishGuessing(g, delay) {
+    if (g.ending === g.phaseId) return;        // already on its way out
+    g.ending = g.phaseId;
+    later(g, delay, () => endBatch(g));
+}
+function doneGuessing(g, p) {
+    if (g.phase !== "guess" || p.guessDone) return;
+    p.guessDone = true;
+    const other = g.players[1 - p.index];
+    if (other.guessDone) {
+        g.players.forEach(q => sendTo(q.name, "guessDone", { player: p.index, lastChance: 0 }));
+        return finishGuessing(g, 400);
+    }
+    // a last chance for the other player, unless less than that is left anyway
+    const left = GUESS_TIME - (Date.now() - g.phaseStart);
+    const ms = Math.max(0, Math.min(LAST_CHANCE, left));
+    g.players.forEach(q => sendTo(q.name, "guessDone", { player: p.index, lastChance: ms }));
+    if (ms < left) later(g, ms, () => endBatch(g));
 }
 
 function endBatch(g) {
@@ -572,9 +683,39 @@ function endBatch(g) {
 function sendScores(g) {
     const data = {
         scores: g.players.map(p => p.score),
-        items: g.players.map(p => ({ ink: p.items.ink, bird: p.items.bird }))
+        items: g.players.map(p => Object.assign({}, p.items))
     };
     g.players.forEach(p => sendTo(p.name, "scores", data));
+}
+const itemsHeld = p => ITEM_TYPES.reduce((n, t) => n + p.items[t], 0);
+
+// Red Bird: reveal some letters of the victim's current word to the thief, never the whole word.
+// Tries the victim's current card first (the word flashing now, or the card they are drawing),
+// then the rest of the batch. Returns null when every card is already down to one hidden letter.
+function stealLetters(g, thief, victim) {
+    const first = g.batch * g.h;
+    const current = g.phase === "flash" ? g.flashCard : victim.active;
+    const order = [current];
+    for (let c = first; c < first + g.h; c++) if (c !== current) order.push(c);
+    for (const card of order) {
+        const word = victim.cards[card].word;
+        const letters = [];
+        for (let i = 0; i < word.length; i++) if (/[a-z]/i.test(word[i])) letters.push(i);
+        const known = thief.hints[card] || [];
+        const room = letters.length - 1 - known.length;            // keep at least one letter hidden
+        if (room <= 0) continue;
+        const want = Math.min(room, Math.max(1, Math.ceil(letters.length * BIRD_SHARE)));
+        const free = letters.filter(i => !known.includes(i));
+        for (let i = free.length - 1; i > 0; i--) {                // shuffle, then take the first few
+            const j = Math.floor(Math.random() * (i + 1));
+            [free[i], free[j]] = [free[j], free[i]];
+        }
+        const picked = free.slice(0, want).sort((a, b) => a - b);
+        thief.hints[card] = known.concat(picked).sort((a, b) => a - b);
+        const pattern = [...word].map((ch, i) => (/[a-z]/i.test(ch) && !thief.hints[card].includes(i) ? "_" : ch)).join("");
+        return { card, steal: picked.map(i => ({ i, ch: word[i] })), pattern };
+    }
+    return null;
 }
 
 function allGuessed(g, guesser, painter) {
@@ -613,9 +754,8 @@ function handleGuess(g, guesser, painter, card, text) {
 
         // 50% chance of an item (Ink Bottle or Red Bird)
         let item = null;
-        const held = guesser.items.ink + guesser.items.bird;
-        if (held < MAX_ITEMS && Math.random() < ITEM_CHANCE) {
-            item = Math.random() < 0.5 ? "ink" : "bird";
+        if (itemsHeld(guesser) < MAX_ITEMS && Math.random() < ITEM_CHANCE) {
+            item = ITEM_TYPES[Math.floor(Math.random() * ITEM_TYPES.length)];
             guesser.items[item]++;
             guesser.itemsEarned++;
         }
@@ -623,16 +763,11 @@ function handleGuess(g, guesser, painter, card, text) {
         sendTo(painter.name, "oppGuess", { card, correct: true, text: raw, points: paintPts });
         sendScores(g);
 
-        // The guess phase ends early when everything is guessed
-        // (or when a player in cheat mode has guessed all of their cards)
-        const [p0, p1] = g.players;
-        const done0 = allGuessed(g, p0, p1);
-        const done1 = allGuessed(g, p1, p0);
-        if ((done0 && done1) || (p0.cheat && done0) || (p1.cheat && done1)) {
-            const id = g.phaseId;
-            setTimeout(() => {
-                if (!g.over && g.phaseId === id) endBatch(g);
-            }, 900);
+        // A sweep: guessing all of the opponent's cards ends the guess stage for both players at once
+        // (after a moment, so the last card can flip). In batch 2 that ends the game.
+        if (allGuessed(g, guesser, painter)) {
+            g.players.forEach(q => sendTo(q.name, "sweep", { player: guesser.index }));
+            finishGuessing(g, 900);
         }
     } else {
         guesser.locks[card] = now + WRONG_LOCK;
@@ -641,7 +776,7 @@ function handleGuess(g, guesser, painter, card, text) {
     }
 }
 
-function endGame(g, forfeitIndex) {
+function endGame(g, forfeitIndex, forfeitReason) {
     if (g.over) return;
     g.timers.forEach(clearTimeout);
     g.timers = [];
@@ -649,11 +784,12 @@ function endGame(g, forfeitIndex) {
     g.over = true;
     g.phase = "over";
 
-    // Leftover items are worth points
+    // Leftover items are worth points (not for a player who quit)
     const itemPts = Math.round(POINTS_PER_ITEM * g.mult);
     g.players.forEach(p => {
-        p.leftover = p.items.ink + p.items.bird;
-        p.leftoverPoints = p.leftover * itemPts;
+        p.quit = p.index === forfeitIndex;
+        p.leftover = itemsHeld(p);
+        p.leftoverPoints = p.quit ? 0 : p.leftover * itemPts;
         p.score += p.leftoverPoints;
     });
 
@@ -664,23 +800,35 @@ function endGame(g, forfeitIndex) {
     else if (p0.correct !== p1.correct) winner = p0.correct > p1.correct ? 0 : 1;
 
     const cheated = p0.cheatUsed || p1.cheatUsed;
+    const forfeit = forfeitIndex >= 0;
     const totalCards = g.settings.cards;
 
-    // Save stats (cheated games are not counted)
-    if (!cheated && forfeitIndex < 0) {
-        const users = readUsers();
-        g.players.forEach(p => {
-            const u = users[p.name];
-            if (!u) return;
-            u.stats = u.stats || emptyStats();
-            u.stats.games++;
+    // Save stats:
+    // - a finished game counts for both players, unless cheat mode was used
+    // - quitting always counts against the quitter (a game played and lost, plus a quit),
+    //   so cheat mode can't be used to dodge it; their best score is not updated
+    // - the player who stayed gets the win, unless cheat mode was used
+    const users = readUsers();
+    let changed = false;
+    g.players.forEach(p => {
+        const u = users[p.name];
+        const quitter = forfeit && p.index === forfeitIndex;
+        if (!u || (cheated && !quitter)) return;
+        u.stats = statsOf(u);
+        u.stats.games++;
+        if (quitter) {
+            u.stats.quits++;
+        } else {
             if (winner === p.index) u.stats.wins++;
             u.stats.bestScore = Math.max(u.stats.bestScore, p.score);
+        }
+        if (!cheated) {
             u.stats.correct += p.correct;
             u.stats.attempts += p.attempts;
-        });
-        writeUsers(users);
-    }
+        }
+        changed = true;
+    });
+    if (changed) writeUsers(users);
 
     const board = buildLeaderboard();
     const players = g.players.map(p => {
@@ -703,6 +851,8 @@ function endGame(g, forfeitIndex) {
             itemsUsed: p.itemsUsed,
             leftover: p.leftover,
             leftoverPoints: p.leftoverPoints,
+            quit: p.quit,
+            look: p.look,
             cheatUsed: p.cheatUsed,
             rank: mine,
             cards: p.cards.map(c => ({ word: c.word, category: c.category, guessed: c.guessed, guessTime: c.guessTime, guesses: c.guesses }))
@@ -711,7 +861,8 @@ function endGame(g, forfeitIndex) {
 
     const result = {
         winner,
-        forfeit: forfeitIndex >= 0,
+        forfeit,
+        forfeitReason: forfeit ? forfeitReason : null,   // "quit", "disconnected" or "left"
         settings: g.settings,
         tier: g.tier,
         mult: g.mult,

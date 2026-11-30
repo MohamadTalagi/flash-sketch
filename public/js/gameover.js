@@ -30,6 +30,7 @@ const GameOver = (function () {
         socket.on("opponentLeft", () => {
             if (!G) return;
             $("#rematch-btn").prop("disabled", true);
+            if (result && result.forfeit) return;   // the forfeit message already says they left
             $("#rematch-msg").text(`${G.opp.name} has left the room.`);
         });
         $("#reveal").on("click", ".tile", function () {
@@ -40,13 +41,89 @@ const GameOver = (function () {
         });
     };
 
+    // ---------- confetti for the winner ----------
+    // Two cannons fire from the bottom corners, then it rains confetti for a few seconds.
+    const Confetti = (function () {
+        const COLORS = ["#ff8a00", "#8b3dff", "#ffc93c", "#2ee6a0", "#ff5fa2", "#2a9df4", "#ffffff"];
+        let canvas, ctx, parts = [], running = false, started = 0, last = 0, W = 0, H = 0;
+
+        const resize = function () {
+            const k = window.devicePixelRatio || 1;
+            W = window.innerWidth; H = window.innerHeight;
+            canvas.width = W * k; canvas.height = H * k;
+            ctx.setTransform(k, 0, 0, k, 0, 0);
+        };
+        const piece = (x, y, angle, speed) => ({
+            x, y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed,
+            w: 6 + Math.random() * 7, h: 4 + Math.random() * 5, round: Math.random() < 0.25,
+            color: COLORS[Math.floor(Math.random() * COLORS.length)],
+            rot: Math.random() * Math.PI, vr: (Math.random() - 0.5) * 0.3, flip: Math.random() * Math.PI, vf: 0.08 + Math.random() * 0.12
+        });
+        const cannons = function (count) {
+            for (let i = 0; i < count; i++) {
+                const s = 11 + Math.random() * 9, spread = (Math.random() - 0.5) * 0.7;
+                parts.push(piece(0, H, -Math.PI / 3 + spread, s));              // bottom left, up and right
+                parts.push(piece(W, H, -Math.PI * 2 / 3 + spread, s));          // bottom right, up and left
+            }
+        };
+        const frame = function (time) {
+            if (!running) return;
+            if (!$("#over-page").is(":visible")) { stop(); return; }       // left the page
+            const dt = Math.min(2, (time - (last || time)) / 16.7);
+            last = time;
+            const age = time - started;
+            if (age > 700 && !frame.second) { frame.second = true; cannons(70); }   // second volley
+            if (age < 3500) for (let i = 0; i < 3; i++) parts.push(piece(Math.random() * W, -10, Math.PI / 2, 1 + Math.random() * 2));
+            ctx.clearRect(0, 0, W, H);
+            parts = parts.filter(p => p.y < H + 30 && p.x > -60 && p.x < W + 60);
+            parts.forEach(p => {
+                p.vy += 0.22 * dt;                                           // gravity
+                p.vx *= Math.pow(0.985, dt); p.vy *= Math.pow(0.985, dt);    // air drag
+                p.x += (p.vx + Math.sin(p.flip) * 0.6) * dt;                 // flutter
+                p.y += p.vy * dt;
+                p.rot += p.vr * dt; p.flip += p.vf * dt;
+                ctx.save();
+                ctx.translate(p.x, p.y);
+                ctx.rotate(p.rot);
+                ctx.scale(1, Math.cos(p.flip));                              // spinning paper
+                ctx.fillStyle = p.color;
+                if (p.round) { ctx.beginPath(); ctx.arc(0, 0, p.h * 0.7, 0, Math.PI * 2); ctx.fill(); }
+                else ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+                ctx.restore();
+            });
+            if (age > 3500 && !parts.length) { stop(); return; }
+            requestAnimationFrame(frame);
+        };
+        const stop = function () {
+            running = false;
+            parts = [];
+            if (ctx) ctx.clearRect(0, 0, W, H);
+            $(window).off("resize.confetti");
+        };
+        const start = function () {
+            if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+            canvas = canvas || document.getElementById("confetti");
+            ctx = ctx || canvas.getContext("2d");
+            stop();
+            resize();
+            $(window).on("resize.confetti", resize);
+            parts = [];
+            cannons(110);
+            frame.second = false;
+            running = true; started = performance.now(); last = 0;
+            requestAnimationFrame(frame);
+        };
+        return { start, stop };
+    })();
+
     const show = function (res, state) {
         result = res;
         G = state;
         Main.showPage("over");
         window.scrollTo(0, 0);
         $("#rematch-btn").prop("disabled", res.forfeit);
-        $("#rematch-msg").text(res.forfeit ? `${G.opp.name} left the game - you win by forfeit.` : "");
+        const left = { quit: "quit the game", disconnected: "disconnected" }[res.forfeitReason] || "left the game";
+        $("#rematch-msg").text(res.forfeit ? `${G.opp.name} ${left} - you win by forfeit.` : "");
 
         // ----- banner -----
         const P = res.players;
@@ -63,7 +140,7 @@ const GameOver = (function () {
         // painters: the winner celebrates with a trophy, the loser sits in the rain
         P.forEach((p, i) => {
             const pose = res.winner === -1 ? "cheer" : res.winner === i ? "win" : "lose";
-            $(`#res-p${i}`).attr("src", Painter.src(p.color, pose)).attr("alt", `${p.name} (${pose})`);
+            $(`#res-p${i}`).attr("src", Painter.url(p.look, p.color, pose)).attr("alt", `${p.name} (${pose})`);
             $(`#res-w${i}`).removeClass("win lose").addClass(pose === "lose" ? "lose" : "win");
         });
         let sub = `${esc(P[0].name)} <b style="color:#fff">${P[0].score}</b> : <b style="color:#fff">${P[1].score}</b> ${esc(P[1].name)} &nbsp;&middot;&nbsp; ` +
@@ -80,8 +157,8 @@ const GameOver = (function () {
             ["Guess accuracy", p => p.attempts ? `${p.accuracy}% (${p.correct}/${p.attempts})` : "-"],
             ["Average guess time", p => sec(p.avgTime)],
             ["Fastest guess", p => sec(p.fastest)],
-            ["Items earned / used", p => `${p.itemsEarned} / ${p.itemsUsed}`],
-            ["Leftover item bonus", p => `+${p.leftoverPoints} (${p.leftover} item${p.leftover === 1 ? "" : "s"})`],
+            ["Items earned by guessing / used", p => `${p.itemsEarned} / ${p.itemsUsed}`],
+            ["Leftover item bonus", p => p.quit ? "+0 (quit)" : `+${p.leftoverPoints} (${p.leftover} item${p.leftover === 1 ? "" : "s"})`],
             ["Cheat mode used", p => p.cheatUsed ? "Yes &#127917;" : "No"]
         ];
         let html = `<tr><th></th><th class="o">${esc(P[0].name)}${G.you === 0 ? " (you)" : ""}</th><th class="p">${esc(P[1].name)}${G.you === 1 ? " (you)" : ""}</th></tr>`;
@@ -92,18 +169,21 @@ const GameOver = (function () {
 
         // ----- leaderboard -----
         const me = P[G.you];
-        let b = "<tr><th>#</th><th>Player</th><th>Best score</th><th>Accuracy</th><th>Games</th></tr>";
-        if (!res.leaderboard.length) b += '<tr><td colspan="5" class="gap">No ranked games yet</td></tr>';
-        res.leaderboard.forEach(r => {
-            b += `<tr class="${r.username === me.name ? "me" : ""}"><td>${r.rank}</td><td>${esc(r.username)}</td><td>${r.bestScore}</td><td>${r.accuracy}%</td><td>${r.games}</td></tr>`;
-        });
+        const row = (r, cls) => `<tr class="${cls}"><td>${r.rank}</td><td>${esc(r.username)}</td><td>${r.bestScore}</td>` +
+            `<td>${r.accuracy}%</td><td>${r.wins} / ${r.games}</td><td class="${r.quits ? "quits" : ""}">${r.quits}</td></tr>`;
+        let b = "<tr><th>#</th><th>Player</th><th>Best score</th><th>Accuracy</th><th>Wins / Games</th><th>Quits</th></tr>";
+        if (!res.leaderboard.length) b += '<tr><td colspan="6" class="gap">No ranked games yet</td></tr>';
+        res.leaderboard.forEach(r => { b += row(r, r.username === me.name ? "me" : ""); });
         if (me.rank && me.rank.rank > 10) {
-            b += '<tr><td colspan="5" class="gap">...</td></tr>';
-            b += `<tr class="me"><td>${me.rank.rank}</td><td>${esc(me.name)}</td><td>${me.rank.bestScore}</td><td>${me.rank.accuracy}%</td><td>${me.rank.games}</td></tr>`;
+            b += '<tr><td colspan="6" class="gap">...</td></tr>';
+            b += row(me.rank, "me");
         }
         $("#board-table").html(b);
-        $("#board-note").text(res.cheated ? "This game used cheat mode, so it does not count towards the leaderboard."
-            : "Ranked by best single-game score (difficulty multiplier applied).");
+        let note = "Ranked by best single-game score (difficulty multiplier applied). Quitting a game counts as a loss.";
+        if (res.forfeit && res.cheated) note = `${G.opp.name} left early, so it counts as a loss and a quit for them. Cheat mode was used, so nothing else from this game is recorded.`;
+        else if (res.forfeit) note = `${G.opp.name} left early: it counts as a loss and a quit for them, and a win for you.`;
+        else if (res.cheated) note = "This game used cheat mode, so it does not count towards the leaderboard.";
+        $("#board-note").text(note);
 
         // ----- card reveal -----
         const $rev = $("#reveal").empty();
@@ -122,6 +202,8 @@ const GameOver = (function () {
             $rev.append($b);
         }
         Lobby.refreshTop();
+        if (res.winner === G.you) Confetti.start();   // only the winner gets confetti
+        else Confetti.stop();
     };
 
     const modelFor = function (pi, card) {

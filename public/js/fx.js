@@ -1,7 +1,7 @@
 // ============================================================
 //  FX layer: one canvas over the whole game stage that draws the
-//  animated sprites (brush cursors, ink bottles, splats, red birds,
-//  floating text, paint particles).
+//  animated sprites (brush cursors, ink bottles, splats, red birds
+//  stealing letters, sticky notes, floating text, paint particles).
 // ============================================================
 const FX = (function () {
     let canvas = null, ctx = null, stage = null;
@@ -16,6 +16,7 @@ const FX = (function () {
     load("birdMid", "assets/img/bird_mid.svg");
     load("birdDown", "assets/img/bird_down.svg");
     load("bottle", "assets/img/ink_bottle.svg");
+    load("note", "assets/img/sticky_note.svg");
     load("brushOrange", "assets/img/brush_orange.svg");
     load("brushPurple", "assets/img/brush_purple.svg");
 
@@ -111,9 +112,9 @@ const FX = (function () {
     };
 
     // An ink splat on a card: irregular blob with drips; lasts `life` ms
-    function Splat(rect, cx, cy, life) {
-        this.rect = rect; this.cx = cx; this.cy = cy; this.life = life; this.age = 0;
-        const R = Math.sqrt((rect.w * rect.h / 3) / Math.PI); // about a third of the card
+    function Splat(rect, cx, cy, life, share) {
+        this.rect = rect; this.cx = cx; this.cy = cy; this.life = life; this.age = 0; this.clean = 0;
+        const R = Math.sqrt((rect.w * rect.h * (share || 1 / 3)) / Math.PI); // part of the card (a third by default)
         this.pts = [];
         const n = 22;
         for (let i = 0; i < n; i++) {
@@ -132,14 +133,14 @@ const FX = (function () {
         }
         this.R = R;
     }
-    Splat.prototype.update = function (dt) { this.age += dt; return this.age < this.life; };
+    Splat.prototype.update = function (dt) { this.age += dt; return this.age < this.life && this.clean < 1; };
     Splat.prototype.draw = function (c) {
         const grow = Math.min(1, this.age / 120);
         const fade = this.age > this.life - 400 ? (this.life - this.age) / 400 : 1;
         c.save();
         c.beginPath(); c.rect(this.rect.x, this.rect.y, this.rect.w, this.rect.h); c.clip();
         c.translate(this.cx, this.cy);
-        c.globalAlpha = Math.max(0, fade);
+        c.globalAlpha = Math.max(0, fade * (1 - this.clean));
         c.fillStyle = "#141029";
         c.scale(grow, grow);
         c.beginPath();
@@ -182,70 +183,103 @@ const FX = (function () {
         c.restore();
     };
 
-    // The Sneaky Red Bird flies in, hangs a "NO PEEKING!" sign over the word box, then flies off with it
-    function BirdCover(getRect, hold, from) {
-        this.getRect = getRect; this.hold = hold; this.age = 0;
-        this.from = from || { x: 1400, y: -80 };
-        this.inT = 520; this.outT = 650; this.unfurl = 180;
-        this.feathered = false;
-    }
-    BirdCover.prototype.update = function (dt) {
-        this.age += dt;
-        if (!this.feathered && this.age >= this.inT) {
-            this.feathered = true;
-            const r = this.getRect();
-            if (r) for (let i = 0; i < 5; i++) entities.push(new Feather(r.x + r.w - 72 + (Math.random() - 0.5) * 70, r.y + r.h / 2 + (Math.random() - 0.5) * 30));
-        }
-        return this.age < this.inT + this.hold + this.outT;
-    };
-    BirdCover.prototype.drawSign = function (c, r, open) {
-        if (open <= 0) return;
-        const sx = r.x - 6, sy = r.y - 4, sw = r.w + 12, sh = r.h + 10;
-        const sway = Math.sin(this.age / 260) * 0.008;
-        c.save();
-        c.translate(sx + sw / 2, sy);
-        c.rotate(sway);
-        c.scale(1, open);
-        // shadow + paper
-        c.fillStyle = "rgba(0,0,0,.28)";
-        c.beginPath(); c.roundRect(-sw / 2 + 4, 5, sw, sh, 12); c.fill();
-        c.fillStyle = "#fff6e6"; c.strokeStyle = "#c3102c"; c.lineWidth = 4;
-        c.beginPath(); c.roundRect(-sw / 2, 0, sw, sh, 12); c.fill(); c.stroke();
-        c.setLineDash([9, 6]); c.lineWidth = 2; c.strokeStyle = "#ff9aa8";
-        c.beginPath(); c.roundRect(-sw / 2 + 9, 9, sw - 18, sh - 18, 8); c.stroke();
-        c.setLineDash([]);
-        // text
-        c.font = "700 34px Fredoka, Arial, sans-serif";
-        c.textAlign = "center"; c.textBaseline = "middle";
-        c.fillStyle = "#c3102c";
-        c.fillText("NO PEEKING!", -60, sh / 2 + 2);
-        c.restore();
-    };
-    BirdCover.prototype.draw = function (c) {
-        const r = this.getRect();
-        if (!r) return;
-        const perch = { x: r.x + r.w - 72, y: r.y + r.h / 2 + 2 };   // the bird holds the sign up from its right end
-        let x, y, open = 0;
-        const holdEnd = this.inT + this.hold;
-        if (this.age < this.inT) {                          // flying in from the thrower
-            const t = ease(this.age / this.inT);
-            x = this.from.x + (perch.x - this.from.x) * t;
-            y = this.from.y + (perch.y - this.from.y) * t - Math.sin(Math.PI * t) * 50;
-        } else if (this.age < holdEnd) {                    // hovering, sign covers the word
-            x = perch.x + Math.sin(this.age / 180) * 4;
-            y = perch.y + Math.sin(this.age / 120) * 3;
-            open = Math.min(1, (this.age - this.inT) / this.unfurl);
-        } else {                                            // rolling the sign up and flying away
-            const t = ease((this.age - holdEnd) / this.outT);
-            x = perch.x + (-180 - perch.x) * t;
-            y = perch.y + (-110 - perch.y) * t;
-            open = Math.max(0, 1 - (this.age - holdEnd) / 160);
-        }
-        this.drawSign(c, r, open);
+    // A letter tile carried by the Red Bird
+    const drawTile = function (c, ch, x, y, scale) {
         c.save();
         c.translate(x, y);
-        c.scale(-1, 1);                                      // faces left (it comes from the opponent's side)
-        c.drawImage(birdFrame(this.age), -66, -47, 132, 94);
+        c.scale(scale, scale);
+        c.fillStyle = "#fff6d6"; c.strokeStyle = "#1b1030"; c.lineWidth = 2.5;
+        c.beginPath(); c.roundRect(-14, -17, 28, 34, 7); c.fill(); c.stroke();
+        c.font = "700 22px Fredoka, Arial, sans-serif";
+        c.textAlign = "center"; c.textBaseline = "middle";
+        c.fillStyle = "#c3102c";
+        c.fillText(ch.toUpperCase(), 0, 1);
+        c.restore();
+    };
+
+    // The Red Bird steals letters. Both screens play the same timeline (out, grab, back), so the
+    // thief watches it fly to the opponent and come back with the letters while the victim watches
+    // it swoop in, pluck the letters off their own word and fly away with them.
+    //   o.from: start point, o.grab: where it picks the letters up, o.dest(): where it takes them,
+    //   o.letters: [{ ch, x, y }] where each letter starts, o.onGrab / o.onArrive: callbacks
+    const BIRD_OUT = 650, BIRD_GRAB = 700, BIRD_BACK = 750;
+    function BirdSteal(o) {
+        Object.assign(this, o);
+        this.age = 0;
+        this.grabbed = false;
+    }
+    BirdSteal.prototype.update = function (dt) {
+        this.age += dt;
+        if (!this.grabbed && this.age >= BIRD_OUT) {
+            this.grabbed = true;
+            for (let i = 0; i < 6; i++) entities.push(new Feather(this.grab.x + (Math.random() - 0.5) * 70, this.grab.y + (Math.random() - 0.5) * 30));
+            if (this.onGrab) this.onGrab();
+        }
+        if (this.age >= BIRD_OUT + BIRD_GRAB + BIRD_BACK) {
+            if (this.onArrive) this.onArrive();
+            return false;
+        }
+        return true;
+    };
+    BirdSteal.prototype.pos = function () {
+        const a = this.age, g = this.grab;
+        if (a < BIRD_OUT) {                                          // flying to the letters
+            const t = ease(a / BIRD_OUT);
+            return { x: this.from.x + (g.x - this.from.x) * t, y: this.from.y + (g.y - this.from.y) * t - Math.sin(Math.PI * t) * 70, dir: g.x - this.from.x };
+        }
+        if (a < BIRD_OUT + BIRD_GRAB) {                              // hovering while it plucks them
+            return { x: g.x + Math.sin(a / 90) * 5, y: g.y + Math.sin(a / 70) * 4, dir: this.lastDir || 1 };
+        }
+        const d = this.dest() || g;                                  // carrying them away
+        const t = ease((a - BIRD_OUT - BIRD_GRAB) / BIRD_BACK);
+        return { x: g.x + (d.x - g.x) * t, y: g.y + (d.y - g.y) * t - Math.sin(Math.PI * t) * 60, dir: d.x - g.x };
+    };
+    BirdSteal.prototype.draw = function (c) {
+        const p = this.pos();
+        this.lastDir = p.dir || this.lastDir;
+        const n = this.letters.length;
+        if (this.age >= BIRD_OUT) {
+            this.letters.forEach((l, i) => {
+                const slot = { x: p.x + (i - (n - 1) / 2) * 30, y: p.y + 48 + Math.sin(this.age / 120 + i) * 3 };
+                const k = Math.min(1, Math.max(0, (this.age - BIRD_OUT - i * 90) / 380));
+                const e = ease(k);
+                const x = l.x + (slot.x - l.x) * e, y = l.y + (slot.y - l.y) * e - Math.sin(Math.PI * e) * 30;
+                drawTile(c, l.ch, x, y, 0.75 + 0.25 * Math.min(1, k * 2));
+            });
+        }
+        c.save();
+        c.translate(p.x, p.y);
+        if (p.dir < 0) c.scale(-1, 1);
+        c.drawImage(birdFrame(this.age), -63, -45, 126, 90);
+        c.restore();
+    };
+
+    // A Sticky Note flying onto a card (shows the word on your own screen, blank lines on the opponent's)
+    function StickyFly(from, to, word, onArrive) {
+        this.from = from; this.to = to; this.word = word; this.onArrive = onArrive;
+        this.age = 0; this.dur = 560;
+    }
+    StickyFly.prototype.update = function (dt) {
+        this.age += dt;
+        if (this.age >= this.dur) { if (this.onArrive) this.onArrive(); return false; }
+        return true;
+    };
+    StickyFly.prototype.draw = function (c) {
+        const t = ease(Math.min(1, this.age / this.dur));
+        const x = this.from.x + (this.to.x - this.from.x) * t;
+        const y = this.from.y + (this.to.y - this.from.y) * t - Math.sin(Math.PI * t) * 90;
+        c.save();
+        c.translate(x, y);
+        c.rotate((1 - t) * -1.6 - 0.1);
+        const s = 0.7 + 0.5 * t;
+        c.scale(s, s);
+        c.drawImage(img.note, -32, -32, 64, 64);
+        if (this.word) {
+            c.font = "700 11px Fredoka, Arial, sans-serif";
+            c.textAlign = "center"; c.textBaseline = "middle";
+            c.fillStyle = "#3a2a00";
+            c.fillText(this.word.toUpperCase(), 0, 4, 44);
+        }
         c.restore();
     };
 
@@ -278,13 +312,30 @@ const FX = (function () {
     const drop = (x, y, color) => entities.push(new Drop(x, y, color));
     const ring = (x, y, color) => entities.push(new Ring(x, y, color));
     const projectile = (type, from, to, dur, onArrive) => entities.push(new Projectile(type, from, to, dur, onArrive));
-    const splat = (rect, life) => {
-        const m = 0.22;
+    const splat = (rect, life, share) => {
+        const m = share ? 0.4 : 0.22;
         const cx = rect.x + rect.w * (m + Math.random() * (1 - 2 * m));
         const cy = rect.y + rect.h * (m + Math.random() * (1 - 2 * m));
-        entities.push(new Splat(rect, cx, cy, life));
+        entities.push(new Splat(rect, cx, cy, life, share));
     };
-    const birdCover = (getRect, hold, from) => entities.push(new BirdCover(getRect, hold, from));
+    // Scrubbing over a splat wipes it off a little; returns true if there was ink there
+    const wipe = function (x, y) {
+        let hit = false;
+        entities.forEach(e => {
+            const r = e.rect;
+            if (e instanceof Splat && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) { e.clean += 0.03; hit = true; }
+        });
+        if (hit && Math.random() < 0.5) entities.push(new Drop(x, y, "#141029"));
+        return hit;
+    };
+    const birdSteal = o => entities.push(new BirdSteal(o));
+    const sticky = (from, to, word, onArrive) => entities.push(new StickyFly(from, to, word, onArrive));
+    // Window coordinates -> stage coordinates
+    const toStage = function (clientX, clientY) {
+        const s = stage.getBoundingClientRect(), k = s.width / 1280;
+        return { x: (clientX - s.left) / k, y: (clientY - s.top) / k };
+    };
+    const BIRD_TIME = BIRD_OUT + BIRD_GRAB + BIRD_BACK;
     const clear = () => { entities = []; };
     const setPersistent = fn => { persistent = fn; };
 
@@ -295,5 +346,5 @@ const FX = (function () {
         c.drawImage(sprite, x - 2 * s, y - 46 * s + (bob || 0), 48 * s, 48 * s);
     };
 
-    return { init, rectOf, centerOf, floatText, drop, ring, projectile, splat, birdCover, clear, setPersistent, drawBrush, COLORS };
+    return { init, rectOf, centerOf, toStage, floatText, drop, ring, projectile, splat, wipe, birdSteal, sticky, clear, setPersistent, drawBrush, COLORS, BIRD_TIME };
 })();

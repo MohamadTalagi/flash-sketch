@@ -11,6 +11,16 @@ const Lobby = (function () {
     const fmtFlash = f => (f % 1 ? f.toFixed(1) : f) + " s";
     const esc = s => $("<div>").text(s).html();
 
+    // A coloured circle with the player's initial (the same name always gets the same colour)
+    const AVATAR_COLORS = ["#e06f00", "#7a35e6", "#12a36f", "#e23a5c", "#1a73c9", "#c98a00"];
+    const avatarColor = function (name) {
+        let h = 0;
+        for (const ch of String(name)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+        return AVATAR_COLORS[h % AVATAR_COLORS.length];
+    };
+    const avatar = name =>
+        `<span class="avatar" style="background:${avatarColor(name)}">${esc(String(name).charAt(0).toUpperCase())}</span>`;
+
     // Fill a pair of <select>s for cards / flash time, greying out combos over the cap
     const buildSelects = function ($cards, $flash, cards, flash) {
         $cards.empty();
@@ -63,21 +73,28 @@ const Lobby = (function () {
 
         socket.on("lobby", renderLobby);
         socket.on("room", renderRoom);
+        Painter.ready.then(() => room && renderRoom(room));   // swap in the recoloured painters once loaded
     };
 
     const renderLobby = function (data) {
         const me = Auth.getUser() && Auth.getUser().username;
         const $online = $("#online-list").empty();
-        data.online.forEach(n => $online.append(`<li>${esc(n)}${n === me ? " <small>(you)</small>" : ""}</li>`));
+        $("#online-count").text(data.online.length);
+        data.online.forEach(n => $online.append(
+            `<li>${avatar(n)}<span class="pname">${esc(n)}</span>${n === me ? '<small class="you">you</small>' : ""}</li>`));
 
         const $rooms = $("#room-list").empty();
-        if (!data.rooms.length) $rooms.append('<li class="empty">No rooms yet - create one!</li>');
+        if (!data.rooms.length) $rooms.append('<li class="empty">No open rooms yet &ndash; create one!</li>');
         data.rooms.forEach(r => {
             const canJoin = r.status === "open" && r.host !== me && !room;
             const status = r.status === "playing" ? "Playing" : r.status === "full" ? "Full" : "Open";
-            $rooms.append(`<li><div class="room-info"><b class="c-o">${esc(r.host)}</b>${r.guest ? ` vs <b class="c-p">${esc(r.guest)}</b>` : ""}
-                <small><span class="tier-${r.tier}">${r.tier}</span> &middot; ${r.cards} cards &middot; ${fmtFlash(r.flash)} &middot; ${status}</small></div>
-                ${canJoin ? `<button class="btn btn-small btn-purple join-btn" data-id="${r.id}">Join</button>` : ""}</li>`);
+            $rooms.append(`<li class="room">${avatar(r.host)}
+                <div class="room-info">
+                    <div class="room-names"><b class="c-o">${esc(r.host)}</b>${r.guest ? ` <span class="vs-s">vs</span> <b class="c-p">${esc(r.guest)}</b>` : ""}</div>
+                    <div class="room-meta"><span class="pill tier-${r.tier}">${r.tier}</span><span>${r.cards} cards &middot; ${fmtFlash(r.flash)}</span>
+                        <span class="pill status-${r.status}">${status}</span></div>
+                </div>
+                ${canJoin ? `<button class="btn btn-purple join-btn" data-id="${r.id}">Join</button>` : ""}</li>`);
         });
     };
 
@@ -97,6 +114,15 @@ const Lobby = (function () {
         $("#room-guest").text(r.guest || "Waiting for an opponent...");
         $("#ready-host").text(r.ready[r.host] ? "READY" : "");
         $("#ready-guest").text(r.guest && r.ready[r.guest] ? "READY" : "");
+        // VS screen: each player's own painter; it cheers once that player is ready; an empty seat is greyed out
+        const looks = r.looks || {};
+        [["#slot-host", looks.host, "orange"], ["#slot-guest", looks.guest, "purple"]].forEach(([sel, look, team]) => {
+            $(sel).find(".p-idle").attr("src", Painter.url(look, team, "idle"));
+            $(sel).find(".p-ready").attr("src", Painter.url(look, team, "cheer"));
+        });
+        $("#slot-host").toggleClass("is-ready", !!r.ready[r.host]).toggleClass("is-me", r.host === me);
+        $("#slot-guest").toggleClass("is-ready", !!(r.guest && r.ready[r.guest]))
+            .toggleClass("is-me", r.guest === me).toggleClass("empty", !r.guest);
 
         const isHost = r.host === me;
         if (isHost) {
@@ -117,11 +143,15 @@ const Lobby = (function () {
         fetch("/leaderboard").then(r => r.json()).then(json => {
             const $top = $("#top-list").empty();
             if (!json.leaderboard || !json.leaderboard.length) return $top.append('<li class="empty">No games yet</li>');
-            json.leaderboard.slice(0, 5).forEach(r => $top.append(`<li>${esc(r.username)} &ndash; <b>${r.bestScore}</b> <small>(${r.accuracy}%)</small></li>`));
+            json.leaderboard.slice(0, 5).forEach(r => {
+                const quits = r.quits ? ` <small class="quits">&middot; ${r.quits} quit${r.quits === 1 ? "" : "s"}</small>` : "";
+                $top.append(`<li><span class="rank">${r.rank}</span><span class="pname">${esc(r.username)}</span>
+                    <span class="tstat"><b>${r.bestScore}</b> <small>${r.accuracy}%</small>${quits}</span></li>`);
+            });
         }).catch(() => {});
     };
 
     const clearRoom = () => renderRoom(null);
 
-    return { init, refreshTop, clearRoom, tierFor, fmtFlash, esc };
+    return { init, refreshTop, clearRoom, tierFor, fmtFlash, esc, avatarColor };
 })();

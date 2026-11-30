@@ -35,9 +35,33 @@ Register a different account in each, create a room in one, join it from the oth
         reaction: idle, drawing (2 frames), thinking, throwing (wind-up and release), splatted, ducking, cheering, sad,
         and win/lose on the game over page. Each player's brush cursor is also shown live to the opponent.</li>
     <li><b>Cards</b> - canvas drawing cards that slide when switched, flip when guessed and shake on a wrong guess.</li>
-    <li><b>Items</b> - Ink Bottles (fly, splat and drip) and Sneaky Red Birds (3-frame flapping flight, hold a "NO PEEKING!" sign over the word box, drop feathers, fly away).</li>
+    <li><b>Items</b> - every item helps the player who uses it. Each player starts with one of each; correct guesses can earn more (up to 5 held).
+        <ul>
+            <li><b>Sticky Note</b> (<kbd>S</kbd>, while drawing) - flies onto your own card and shows you the current word, so you can draw it
+                without remembering it (better drawings get guessed, which scores for you too).</li>
+            <li><b>Red Bird</b> (<kbd>&darr;</kbd>, while drawing) - a 3-frame flapping bird flies to your opponent, plucks letters off their current
+                word and carries them back as a clue (e.g. <code>e _ e p _ a n _</code>) pinned on their card, which stays for the guess phase.
+                It never reveals the whole word. Both screens play the same animation at the same time: the thief sees the bird come back with the
+                letters, the victim sees the letters lifted off their own word.</li>
+            <li><b>Ink Bottle</b> (<kbd>&uarr;</kbd>, while guessing) - splats and drips over your opponent's guessing screen to slow them down
+                (each of their correct guesses is worth 10 to them but only 5 to you). They can scrub the ink off with the mouse.</li>
+        </ul></li>
+    <li><b>Customize Character</b> - in the lobby, choose your painter's skin tone (6) and outfit colour (14, or your team colour).
+        Both players see each other's painters in the waiting room, the game and the game over page.</li>
     <li><b>Flash words</b> - pop in with a shrinking timer bar.</li>
 </ul>
+
+<h2>How each stage ends</h2>
+<p>Both players are always in the same stage: the server keeps one stage per game and tells both players about every change at the same moment.
+Stages end because of what the players do; the timers are only a safety cap that keeps a game under about 3 minutes.</p>
+<table>
+    <tr><th>Flash</th><td>Ends after the last word has been shown.</td></tr>
+    <tr><th>Draw</th><td>Ends when <b>both</b> players press <b>Done</b> (30 s at most).</td></tr>
+    <tr><th>Guess</th><td>Ends for both players the moment <b>one</b> player has guessed every card of the other (a clean sweep).
+        If a player presses <b>I'm done guessing</b>, the other gets a <b>10 second last chance</b> (countdown on both screens); if both are done
+        it ends at once (30 s at most).</td></tr>
+    <tr><th>Game</th><td>Ends when the guess stage of batch 2 ends; the higher score wins (ties: more correct guesses). Quitting ends it at once.</td></tr>
+</table>
 
 <h2>Cheat mode</h2>
 <table>
@@ -51,11 +75,21 @@ not counted on the leaderboard.</p>
 <h2>Controls</h2>
 <table>
     <tr><td>Draw</td><td>Left mouse button on your big card</td></tr>
+    <tr><td>Shape tools</td><td><kbd>R</kbd> square, <kbd>T</kbd> triangle, <kbd>C</kbd> circle (or the tool buttons): press and drag to size the shape like in Paint, with a live preview; hold <kbd>Shift</kbd> for a perfect square / circle; drag up for an upside-down triangle. <kbd>B</kbd> back to the brush, <kbd>E</kbd> eraser</td></tr>
     <tr><td>Switch card</td><td><kbd>&larr;</kbd> / <kbd>&rarr;</kbd> or click a card in your deck</td></tr>
     <tr><td>Guess</td><td>Click an opponent card (or <kbd>Tab</kbd>), type, <kbd>Enter</kbd></td></tr>
-    <tr><td>Ink Bottle / Red Bird</td><td><kbd>&uarr;</kbd> / <kbd>&darr;</kbd> (flash and draw phases)</td></tr>
+    <tr><td>Sticky Note / Red Bird</td><td><kbd>S</kbd> / <kbd>&darr;</kbd> or click the item buttons (flash and draw phases)</td></tr>
+    <tr><td>Ink Bottle</td><td><kbd>&uarr;</kbd> or the ink button (guess phase); scrub ink off with the mouse</td></tr>
     <tr><td>Cheat mode</td><td><kbd>F2</kbd></td></tr>
+    <tr><td>Quit game</td><td><kbd>Esc</kbd> or the <b>Quit</b> button (bottom left), then confirm</td></tr>
 </table>
+
+<h2>Quitting and the leaderboard</h2>
+<p>Leaving a game early (the Quit button, closing the tab or signing out) ends it straight away: the other player
+wins by forfeit and sees the game over page. On the leaderboard the quitter gets a game played, a loss and a
+<b>quit</b> (their best score is not updated), and the other player gets the win. A quit is recorded even if
+cheat mode was used, so cheat mode cannot be used to avoid it. The leaderboard shows wins, games and quits for
+every player.</p>
 
 <h2>Project structure</h2>
 <ul>
