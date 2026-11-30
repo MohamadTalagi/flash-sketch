@@ -645,7 +645,7 @@ const Game = (function () {
         if (d.player === G.you) {
             G.cheat = d.on;
             $("#stage").toggleClass("cheat-on", d.on);
-            toast(d.on ? "Cheat mode ON (press F2 to turn it off)" : "Cheat mode OFF");
+            toast(d.on ? "Cheat mode ON (press F2 or ` to turn it off)" : "Cheat mode OFF");
             if (G.phase === "flash") $("#opp-status").text(d.on ? "Cheat mode: press Done to fast forward." : "");
             if (G.phase === "guess" && d.on) select(G.selected);
         } else {
@@ -933,7 +933,8 @@ const Game = (function () {
                 return;
             }
             if (quitOpen()) return;   // the quit dialog is in front of the game
-            if (e.key === "F2") {
+            // Cheat mode: F2, or the backtick key (top left, under Esc) for laptops where F2 is a brightness key
+            if (e.key === "F2" || e.key === "`" || e.code === "Backquote") {
                 e.preventDefault();
                 socket.emit("cheat");
                 return;
