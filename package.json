@@ -1,0 +1,16 @@
+{
+  "name": "flash-sketch",
+  "version": "1.0.0",
+  "description": "Flash Sketch - a real-time two-player speed-drawing and memory game",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "express": "^4.21.2",
+    "express-session": "^1.18.1",
+    "jquery": "^3.7.1",
+    "socket.io": "^4.8.1"
+  }
+}

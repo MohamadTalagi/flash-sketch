@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Flash Sketch - README</title>
+<style>
+    body { font-family: Arial, sans-serif; max-width: 860px; margin: 30px auto; padding: 0 20px; line-height: 1.55; color: #1b1030; }
+    h1 { color: #ff8a00; } h1 span { color: #8b3dff; }
+    h2 { color: #5f1fd1; border-bottom: 2px solid #ffb347; padding-bottom: 4px; }
+    code, kbd { background: #f1ecfb; padding: 1px 6px; border-radius: 4px; }
+    table { border-collapse: collapse; } td, th { border: 1px solid #ddd; padding: 6px 10px; text-align: left; }
+</style>
+</head>
+<body>
+<h1>Flash <span>Sketch</span></h1>
+<p>A real-time, two-player speed-drawing and memory game. Words flash on screen and vanish; sketch them from memory
+on the right card, then race your opponent to guess each other's drawings.</p>
+
+<h2>Running the game</h2>
+<ol>
+    <li><code>npm install</code></li>
+    <li><code>node server.js</code></li>
+    <li>Browse to <code>http://localhost:8000</code></li>
+</ol>
+
+<h2>Testing with two players on one computer</h2>
+<p>The login session is stored in a browser cookie, so <b>two windows of the same browser share one login</b>.
+Use two different browsers (e.g. Chrome and Edge/Firefox), or one normal window and one private/incognito window.
+Register a different account in each, create a room in one, join it from the other, and press <b>Ready</b> in both.</p>
+<p>For a quick test, choose <b>4 cards</b> and <b>0.5 s</b> (Nightmare) when creating the room.</p>
+
+<h2>Things in the game</h2>
+<ul>
+    <li><b>Players</b> - each player is an animated painter character in their score box, with a separate sprite for each
+        reaction: idle, drawing (2 frames), thinking, throwing (wind-up and release), splatted, ducking, cheering, sad,
+        and win/lose on the game over page. Each player's brush cursor is also shown live to the opponent.</li>
+    <li><b>Cards</b> - canvas drawing cards that slide when switched, flip when guessed and shake on a wrong guess.</li>
+    <li><b>Items</b> - Ink Bottles (fly, splat and drip) and Sneaky Red Birds (3-frame flapping flight, hold a "NO PEEKING!" sign over the word box, drop feathers, fly away).</li>
+    <li><b>Flash words</b> - pop in with a shrinking timer bar.</li>
+</ul>
+
+<h2>Cheat mode</h2>
+<table>
+    <tr><th>Enable / disable</th><td>Press <kbd>F2</kbd> during a game. A glowing <b>CHEAT ON</b> badge shows while it is on.</td></tr>
+    <tr><th>X-Ray Vision</th><td>The opponent's secret words appear on their cards. In the guess phase, clicking a card fills in the answer, so just press <kbd>Enter</kbd>.</td></tr>
+    <tr><th>Fast Forward</th><td>Your own words stay printed on your cards. Press <b>Done</b> (even during the flash phase) to skip straight to guessing; the guess phase ends once you have guessed every card.</td></tr>
+</table>
+<p>With cheat mode on, a whole game takes about 30-40 seconds. The opponent sees a mask icon, and cheated games are
+not counted on the leaderboard.</p>
+
+<h2>Controls</h2>
+<table>
+    <tr><td>Draw</td><td>Left mouse button on your big card</td></tr>
+    <tr><td>Switch card</td><td><kbd>&larr;</kbd> / <kbd>&rarr;</kbd> or click a card in your deck</td></tr>
+    <tr><td>Guess</td><td>Click an opponent card (or <kbd>Tab</kbd>), type, <kbd>Enter</kbd></td></tr>
+    <tr><td>Ink Bottle / Red Bird</td><td><kbd>&uarr;</kbd> / <kbd>&darr;</kbd> (flash and draw phases)</td></tr>
+    <tr><td>Cheat mode</td><td><kbd>F2</kbd></td></tr>
+</table>
+
+<h2>Project structure</h2>
+<ul>
+    <li><code>server.js</code> - Express + express-session + Socket.IO server: accounts, lobby, rooms, game engine (timers, words, guesses, scores, items, cheat state, leaderboard)</li>
+    <li><code>words.js</code> - word bank</li>
+    <li><code>data/users.json</code> - accounts (bcrypt-hashed passwords) and player statistics</li>
+    <li><code>public/index.html</code> - home page, game play page and game over page</li>
+    <li><code>public/js/</code> - <code>auth.js</code>, <code>lobby.js</code>, <code>game.js</code> (canvas drawing and game play), <code>fx.js</code> (sprite animations), <code>painter.js</code> (painter characters), <code>gameover.js</code>, <code>sound.js</code>, <code>main.js</code></li>
+    <li><code>public/assets/</code> - SVG sprites (<code>img/painter/</code> holds the 24 painter sprites: 12 poses &times; 2 colours) and WAV sounds</li>
+</ul>
+</body>
+</html>

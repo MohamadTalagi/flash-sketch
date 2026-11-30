@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="80" viewBox="0 0 64 80">
+  <!-- Ink Bottle item -->
+  <rect x="22" y="2" width="20" height="12" rx="3" fill="#6b4a2b"/>
+  <rect x="24" y="12" width="16" height="10" fill="#cfd8e3"/>
+  <path d="M10 30 C10 22 18 20 24 20 L40 20 C46 20 54 22 54 30 L54 70 C54 76 50 78 44 78 L20 78 C14 78 10 76 10 70 Z" fill="#cfe3f5" stroke="#1b1030" stroke-width="3"/>
+  <path d="M13 44 L51 44 L51 70 C51 74 48 75 44 75 L20 75 C16 75 13 74 13 70 Z" fill="#141029"/>
+  <rect x="18" y="50" width="28" height="16" rx="3" fill="#fff" opacity="0.9"/>
+  <text x="32" y="62" font-family="Arial, sans-serif" font-size="11" font-weight="bold" text-anchor="middle" fill="#141029">INK</text>
+  <path d="M16 28 L16 40" stroke="#fff" stroke-width="3" stroke-linecap="round" opacity="0.8"/>
+</svg>

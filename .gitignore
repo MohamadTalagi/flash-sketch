@@ -1,0 +1,8 @@
+# Installed by `npm install`
+node_modules/
+
+# macOS
+.DS_Store
+
+# Course material and notes, not part of the submission
+TOBEDELETED-explain/
